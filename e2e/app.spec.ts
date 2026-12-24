@@ -116,6 +116,31 @@ test('bracket tournament runs to a champion', async ({ page }) => {
   await expect(page.locator('.champion')).toContainText('wins the bracket')
 })
 
+test('pools feed a bracket, and late arrivals join a card', async ({ page }) => {
+  await page.goto('./#/new/race?as=tournament')
+  await page.getByLabel('Add a player by name').fill('P1, P2, P3, P4')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('combobox', { name: /^Play/ }).selectOption('pools')
+  await page.getByRole('button', { name: 'Start with 4' }).click()
+  await expect(page.getByRole('heading', { name: 'Pool B' })).toBeVisible()
+  await page.getByRole('button', { name: 'Manage' }).click()
+  await page.getByRole('button', { name: /^Bracket/ }).click()
+  await page.getByRole('button', { name: 'Start with 4' }).click()
+  await expect(page.locator('.match.ready')).toHaveCount(2)
+
+  await start(page, 'ladder', ['A', 'B'])
+  await expect(page.locator('.pad-main')).toBeVisible()
+  await page.getByRole('button', { name: 'Back to the event' }).click()
+  await expect(page.getByRole('heading', { name: '5-Station Ladder' })).toBeVisible()
+  await page.getByRole('button', { name: 'Manage' }).click()
+  await page.getByRole('button', { name: 'Add late arrivals' }).click()
+  await page.getByLabel('Add a player by name').fill('Zed')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Check in 1' }).click()
+  await page.getByRole('button', { name: 'Cards', exact: true }).click()
+  await expect(page.locator('.card-row')).toContainText('Zed')
+})
+
 test('results link opens with nothing on the phone', async ({ page, browser }) => {
   await start(page, 'ladder', ['Ana', 'Ben'])
   await tap(page, 'Make', 1)

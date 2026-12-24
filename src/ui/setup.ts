@@ -62,7 +62,7 @@ export function buildSetup(config: EventConfig, players: Player[], o: SetupOptio
   const spread = o.spread && canSpread(config)
   let hands = dealCards(order, o.perCard)
   // A game decided on the card can't leave someone alone on one.
-  if (!isFieldContest(config.contest) && hands.length > 1 && hands.some((h) => h.length < 2)) hands = dealCards(order, o.perCard + 1)
+  for (let max = o.perCard + 1; !isFieldContest(config.contest) && hands.length > 1 && hands.some((h) => h.length < 2); max++) hands = dealCards(order, max)
   hands.forEach((hand, i) => bodies.push(card(hand, i, { startUnit: spread ? i % config.structure.units.length : 0 })))
   if (!players.length) problems.push('Add at least one player.')
   return { bodies, problems }

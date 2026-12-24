@@ -110,7 +110,9 @@ export function Create({ route }: { route: Route }) {
       const eventId = await startEvent({ name: name.trim() || config.name, date, kind, ...(season ? { season } : {}) }, config, live, bodies)
       const cards = bodies.filter((b) => b.t === 'card')
       const only = cards.length === 1 && cards[0]?.t === 'card' ? cards[0].card.id : null
-      go(only ? `/e/${eventId}/score/${only}` : `/e/${eventId}`, true)
+      go(`/e/${eventId}`, true)
+      // Pushed on top, so Back from the scorecard lands on the event.
+      if (only) go(`/e/${eventId}/score/${only}`)
     } catch (e) {
       say(e instanceof Error ? e.message : 'Couldn’t start the event.')
       setBusy(false)
