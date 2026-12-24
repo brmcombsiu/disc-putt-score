@@ -2,7 +2,7 @@ import type { CardResult, Card, EventConfig, LogEvent, PlayerStats, Side, SlotRe
 import { effectiveSides, foldLog, sideName, slotKey, type Folded } from './log'
 import { contests, isFieldContest } from './contest'
 import { makeCtx } from './contest/context'
-import { buildBracket, type Bracket } from './bracket'
+import { bracketPlaces, buildBracket, type Bracket } from './bracket'
 import { rankEntries, type Entry } from './ranking'
 import { fmt } from './scoring/units'
 
@@ -33,7 +33,9 @@ export function project(events: readonly LogEvent[]): Projection | null {
   for (const card of cards) results.set(card.id, cardResult(f, config, sides, card))
 
   const inPlay = cards.filter((c) => !c.bracketMatchId)
-  const standings = rank(f, config, sides, inPlay, results, [...sides.keys()])
+  const table = rank(f, config, sides, inPlay, results, [...sides.keys()])
+  const bracket = f.bracket ? buildBracket(f.bracket, bracketWinners(f, cards, results)) : null
+  const standings = f.bracket && bracket ? withBracket(table, bracket, f.bracket.seeds) : table
   const pools = new Map<string, Standing[]>()
   for (const name of new Set(inPlay.flatMap((c) => (c.pool ? [c.pool] : [])))) {
     const poolCards = inPlay.filter((c) => c.pool === name)
@@ -48,10 +50,27 @@ export function project(events: readonly LogEvent[]): Projection | null {
   }
   return {
     folded: f, config, sides, cards, results, standings, pools,
-    bracket: f.bracket ? buildBracket(f.bracket, bracketWinners(f, cards, results)) : null,
+    bracket,
     unassigned: [...sides.keys()].filter((id) => !assigned.has(id)),
-    openTies: openTies.filter((t) => t.length > 1),
+    openTies: bracket ? [] : openTies.filter((t) => t.length > 1),
   }
+}
+
+/** The bracket decides the top places; everyone it left out keeps their earlier order below. */
+function withBracket(table: Standing[], b: Bracket, seeds: string[]): Standing[] {
+  const out: Standing[] = []
+  for (const g of bracketPlaces(b, seeds)) {
+    const place = out.length + 1
+    const rows = g.ids.flatMap((id) => table.find((s) => s.sideId === id) ?? [])
+    for (const { decidedBy: _, ...s } of rows) {
+      const w = g.won.get(s.sideId) ?? 0
+      const l = g.lost.get(s.sideId) ?? 0
+      out.push({ ...s, place, tied: rows.length > 1, score: w, display: `${w}-${l}`, sub: g.exit, thru: w + l, started: w + l > 0, complete: g.exit !== 'Still in' })
+    }
+  }
+  const offset = out.length
+  const rest = table.filter((s) => !seeds.includes(s.sideId))
+  return [...out, ...rest.map((s) => ({ ...s, place: offset + 1 + rest.filter((x) => x.place < s.place).length, tied: rest.filter((x) => x.place === s.place).length > 1 }))]
 }
 
 export function cardResult(f: Folded, config: EventConfig, sides: Map<string, Side>, card: Card, prefer?: string): CardResult {

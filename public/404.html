@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Disc Putt Score</title>
+    <script>
+      // GitHub Pages serves this for unknown paths. Send /repo/some/path to /repo/#/some/path.
+      ;(function () {
+        var parts = location.pathname.split('/')
+        // Project sites live one folder down; user sites and custom domains live at the root.
+        var depth = /\.github\.io$/.test(location.hostname) && parts[1] ? 1 : 0
+        var base = parts.slice(0, 1 + depth).join('/') + '/'
+        var rest = parts.slice(1 + depth).join('/').replace(/\/+$/, '')
+        location.replace(location.origin + base + '#/' + (rest === 'index.html' ? '' : rest) + location.search)
+      })()
+    </script>
+  </head>
+  <body><p>Taking you to Disc Putt Score…</p></body>
+</html>

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { buildBracket, computePayouts, dealCards, drawTeams, roundRobin, seasonStandings, seedOrder, snakePools, suggestPercents, weekPoints, type Standing } from '../src/engine'
+import { bracketPlaces, buildBracket, computePayouts, dealCards, drawTeams, roundRobin, seasonStandings, seedOrder, snakePools, suggestPercents, weekPoints, type Standing } from '../src/engine'
 import { findPreset } from '../src/presets'
 import { Game } from './helpers'
 
-const st = (sideId: string, place: number, tied = false, withdrawn = false): Standing => ({ sideId, name: sideId, place, tied, score: 0, display: '', thru: 1, complete: true, withdrawn })
+const st = (sideId: string, place: number, tied = false, withdrawn = false): Standing => ({ sideId, name: sideId, place, tied, score: 0, display: '', thru: 1, started: true, complete: true, withdrawn })
 const pay = (s: Standing[], percents: number[], over = {}) => computePayouts(s, { buyInCents: 500, addedCents: 0, feeCents: 0, percents, ...over })
 
 describe('payouts', () => {
@@ -63,6 +63,12 @@ describe('brackets', () => {
     for (const m of b.matches) if (m.loser && m.loser !== 'BYE') losses.set(m.loser, (losses.get(m.loser) ?? 0) + 1)
     for (const s of seeds(13)) expect(losses.get(s) ?? 0).toBe(s === b.champion ? (losses.get(s) ?? 0) : 2)
   })
+  it('places the field by when they went out', () => {
+    const { b } = run(6, 'single', favourite)
+    expect(bracketPlaces(b, seeds(6)).map((g) => g.ids.join())).toEqual(['s1', 's2', 's3,s4', 's5,s6'])
+    const d = run(4, 'double', favourite)
+    expect(bracketPlaces(d.b, seeds(4)).map((g) => g.ids.join())).toEqual(['s1', 's2', 's3', 's4'])
+  })
   it('ignores a result for someone not in the match', () => {
     expect(buildBracket({ kind: 'single', seeds: ['a', 'b'] }, new Map([['W1-1', 'zzz']])).champion).toBeNull()
   })
@@ -76,6 +82,7 @@ describe('brackets', () => {
     expect(g.p.bracket?.champion).toBe('a')
     g.add({ t: 'bracket-result', matchId: 'W1-1', winner: 'b' })
     expect(g.p.bracket?.champion).toBe('b')
+    expect(g.places()).toBe('1:b 2:a')
   })
 })
 

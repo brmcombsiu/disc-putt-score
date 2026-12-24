@@ -114,6 +114,26 @@ export function buildBracket(config: BracketConfig, winners: ReadonlyMap<string,
   return { kind: config.kind, matches, champion }
 }
 
+/** Seeds from best to worst; sides knocked out in the same round share a group. */
+export function bracketPlaces(b: Bracket, seeds: readonly string[]): { ids: string[]; won: Map<string, number>; lost: Map<string, number>; exit: string }[] {
+  const won = new Map<string, number>()
+  const lost = new Map<string, number>()
+  const out = new Map<string, { key: number; label: string }>()
+  const need = b.kind === 'double' ? 2 : 1
+  const weight = { W: 0, L: 100, F: 200 }
+  for (const m of b.matches) {
+    if (m.bye || !m.winner || !m.loser) continue
+    won.set(m.winner, (won.get(m.winner) ?? 0) + 1)
+    const n = (lost.get(m.loser) ?? 0) + 1
+    lost.set(m.loser, n)
+    if (n >= need) out.set(m.loser, { key: weight[m.side] + m.round, label: m.label })
+  }
+  const key = (id: string) => (id === b.champion ? 2000 : (out.get(id)?.key ?? 1000))
+  const groups = new Map<number, string[]>()
+  for (const id of seeds) groups.set(key(id), [...(groups.get(key(id)) ?? []), id])
+  return [...groups].sort(([x], [y]) => y - x).map(([k, ids]) => ({ ids, won, lost, exit: k === 2000 ? 'Champion' : k === 1000 ? 'Still in' : `Out in ${out.get(ids[0] ?? '')?.label ?? ''}` }))
+}
+
 /** Every pairing once, grouped into rounds where nobody plays twice (circle method). */
 export function roundRobin(ids: string[]): [string, string][][] {
   const list = ids.length % 2 ? [...ids, BYE] : [...ids]

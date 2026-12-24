@@ -347,6 +347,7 @@ export interface Standing {
   display: string
   sub?: string
   thru: number
+  started: boolean
   complete: boolean
   withdrawn: boolean
   /** Which tiebreaker separated this side from the one above, if any. */

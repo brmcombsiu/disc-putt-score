@@ -136,7 +136,7 @@ export function rankEntries(entries: Entry[], info: RankInfo, opts: { finalized:
     for (const part of parts) {
       for (const e of part)
         out.push({
-          sideId: e.sideId, name: e.name, place, tied: part.length > 1, score: e.score, display: e.display, thru: e.thru, complete: e.complete, withdrawn: e.withdrawn,
+          sideId: e.sideId, name: e.name, place, tied: part.length > 1, score: e.score, display: e.display, thru: e.thru, started: e.thru > 0 || e.cells.some((c) => c.thrown > 0), complete: e.complete, withdrawn: e.withdrawn,
           ...(e.sub ? { sub: e.sub } : {}),
           ...(reasons.has(e.sideId) ? { decidedBy: reasons.get(e.sideId) as string } : {}),
         })
