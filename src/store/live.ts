@@ -1,0 +1,353 @@
+import { useSyncExternalStore } from 'react'
+import { compareEvents, project, slotKey, undoTargets, versionVector, type AttemptBody, type EventBody, type EventConfig, type EventMeta, type LogEvent, type Outcome, type Projection, type Turn } from '../engine'
+import { deriveKeys, fromB64, newScorerCode, randomId, toB64, viewerCode, type Keys } from '../sync/codes'
+import { isLogEvent } from '../sync/guard'
+import { signEvent, verifyEvent } from '../sync/signing'
+import type { SyncAdapter } from '../sync/adapter'
+import { SyncSession, type Replica, type SyncStatus } from '../sync/protocol'
+import { tabsAdapter } from '../sync/tabs'
+import { p2pAdapter } from '../sync/p2p'
+import { db, loadLog, saveEntries, type EventRecord } from './db'
+import { getLibrary, noteEvent, saveSeason } from './library'
+
+export interface LiveSnapshot {
+  record: EventRecord
+  events: readonly LogEvent[]
+  projection: Projection | null
+  canScore: boolean
+  /** Entries made here that no other device has confirmed. */
+  pending: number
+  sync: SyncStatus | null
+  saveError: string
+}
+
+const MAX_LOG = 200_000
+
+/** One open event: its log, its derived state, and its links to other devices. */
+export class LiveEvent implements Replica {
+  private byId = new Map<string, LogEvent>()
+  private sorted: LogEvent[] = []
+  private subs = new Set<() => void>()
+  private writer = randomId(10)
+  private seq = 0
+  private lamport = 0
+  private keys: Keys | null = null
+  private sessions: SyncSession[] = []
+  private remote: SyncSession | null = null
+  private saves: Promise<void> = Promise.resolve()
+  private unsaved: LogEvent[] = []
+  private hiddenAt = 0
+  private snap: LiveSnapshot
+
+  private constructor(private record: EventRecord, events: LogEvent[], private now: () => number) {
+    for (const e of events) this.byId.set(e.id, e)
+    this.resort()
+    this.snap = this.build('')
+  }
+
+  static async create(meta: EventMeta, config: EventConfig, opts: { live: boolean; now?: () => number } = { live: false }): Promise<LiveEvent> {
+    const now = opts.now ?? Date.now
+    const scorerCode = newScorerCode()
+    const keys = await deriveKeys(scorerCode)
+    const record: EventRecord = {
+      id: viewerCode(keys.pub), scorerCode, pub: toB64(keys.pub), name: meta.name, date: meta.date, kind: meta.kind, format: config.name, finalized: false, live: opts.live, updatedAt: now(), writers: [], delivered: {},
+    }
+    const live = new LiveEvent(record, [], now)
+    live.keys = keys
+    live.append([{ t: 'created', meta, config }])
+    return live
+  }
+
+  static async open(record: EventRecord, now: () => number = Date.now): Promise<LiveEvent> {
+    const live = new LiveEvent(record, await loadLog(record.id), now)
+    if (record.scorerCode) {
+      live.keys = await deriveKeys(record.scorerCode)
+      live.record = { ...live.record, pub: toB64(live.keys.pub) }
+    }
+    live.publish()
+    return live
+  }
+
+  // ---- reading
+  subscribe = (f: () => void) => {
+    this.subs.add(f)
+    return () => { this.subs.delete(f) }
+  }
+  getSnapshot = () => this.snap
+
+  // ---- writing
+  /** Applies at once, then saves. The save is queued so entries land in order. */
+  append(bodies: EventBody[]): LogEvent[] {
+    if (!this.keys) throw new Error('This phone can only watch. Ask for the scorer code to enter scores.')
+    const keys = this.keys
+    const by = getLibrary().settings.scorerName || 'Scorer'
+    const events = bodies.map((body) =>
+      signEvent({ id: `${this.writer}-${++this.seq}`, eventId: this.record.id, writer: this.writer, seq: this.seq, lamport: ++this.lamport, at: this.now(), by, body: JSON.parse(JSON.stringify(body)) as EventBody }, keys),
+    )
+    if (!this.record.writers.includes(this.writer)) this.record = { ...this.record, writers: [...this.record.writers, this.writer] }
+    this.add(events)
+    for (const s of this.sessions) s.push(events)
+    return events
+  }
+
+  recordPutt(cardId: string, turn: Turn, outcome: Outcome, fault = false, count = 1): void {
+    const batch = count > 1 ? randomId(8) : undefined
+    this.append(Array.from({ length: count }, (_, i): AttemptBody => ({
+      t: 'attempt', cardId, playerId: turn.playerId, round: turn.round, unitId: turn.unitId, attempt: turn.attempt + i, outcome, ...(fault ? { fault } : {}), ...(batch ? { batch } : {}),
+    })))
+  }
+
+  /** Overwrites a slot, replacing every entry it currently holds. */
+  correct(slot: Pick<AttemptBody, 'cardId' | 'playerId' | 'round' | 'unitId' | 'attempt'>, outcome: Outcome, fault: boolean, reason: string): void {
+    const p = this.snap.projection
+    if (!p) return
+    const { cardId, playerId, round, unitId, attempt } = slot
+    const replaces = (p.folded.heads.get(slotKey(p.config, slot)) ?? []).map((e) => e.id)
+    this.append([{ t: 'attempt', cardId, playerId, round, unitId, attempt, outcome, fault, replaces, ...(reason ? { reason } : {}) }])
+  }
+
+  lastTap(cardId: string): LogEvent | null {
+    const p = this.snap.projection
+    return p ? (undoTargets(p.folded, this.sorted, cardId)[0] ?? null) : null
+  }
+
+  undo(cardId: string): boolean {
+    const p = this.snap.projection
+    const targets = p ? undoTargets(p.folded, this.sorted, cardId) : []
+    if (!targets.length) return false
+    this.append([{ t: 'void', targets: targets.map((e) => e.id) }])
+    return true
+  }
+
+  // ---- Replica (used by the sync layer)
+  events = () => this.sorted
+  vector = () => {
+    const unsaved = new Set(this.unsaved)
+    return versionVector(unsaved.size ? this.sorted.filter((e) => !unsaved.has(e)) : this.sorted)
+  }
+  pub = () => this.record.pub
+  identity = () => ({ name: getLibrary().settings.scorerName || (this.keys ? 'Scorer' : 'Viewer'), role: this.keys ? ('scorer' as const) : ('viewer' as const) })
+
+  acceptPub(pub: string): boolean {
+    if (this.record.pub) return pub === this.record.pub
+    try {
+      if (viewerCode(fromB64(pub)) !== this.record.id) return false
+    } catch {
+      return false
+    }
+    this.record = { ...this.record, pub }
+    this.save([])
+    return true
+  }
+
+  async receive(list: unknown[]): Promise<LogEvent[]> {
+    if (!this.record.pub || this.byId.size > MAX_LOG) return []
+    const pub = fromB64(this.record.pub)
+    const fresh = list.filter((x): x is LogEvent => isLogEvent(x, this.record.id) && !this.byId.has(x.id))
+    const ok = await Promise.all(fresh.map((e) => verifyEvent(e, pub)))
+    const seen = new Set<string>()
+    const good = fresh.filter((e, i) => ok[i] && !this.byId.has(e.id) && !seen.has(e.id) && seen.add(e.id)).map(({ id, eventId, writer, seq, lamport, at, by, body, sig }) => ({ id, eventId, writer, seq, lamport, at, by, body, ...(sig ? { sig } : {}) }))
+    if (good.length) this.add(good)
+    await this.saves
+    return good
+  }
+
+  delivered(vv: Record<string, number>): void {
+    let changed = false
+    const next = { ...this.record.delivered }
+    for (const w of this.record.writers) {
+      const n = vv[w] ?? 0
+      if (n > (next[w] ?? 0)) {
+        next[w] = n
+        changed = true
+      }
+    }
+    if (!changed) return
+    this.record = { ...this.record, delivered: next }
+    this.save([])
+    this.publish()
+  }
+
+  // ---- connections
+  async connect(adapters: { tabs?: SyncAdapter; remote?: SyncAdapter } = {}): Promise<void> {
+    this.disconnect()
+    const info = { room: this.record.id }
+    if (adapters.tabs ?? typeof BroadcastChannel !== 'undefined') {
+      const tabs = new SyncSession(adapters.tabs ?? tabsAdapter, this, () => undefined)
+      this.sessions.push(tabs)
+      void tabs.start(info)
+    }
+    if (this.record.live) {
+      const { turnUrl, turnUser, turnPass, relays } = getLibrary().settings
+      const urls = relays.split(/[\s,]+/).filter((u) => /^wss?:\/\//.test(u))
+      const remote = new SyncSession(adapters.remote ?? p2pAdapter, this, () => this.publish())
+      this.sessions.push(remote)
+      this.remote = remote
+      void remote.start({ ...info, ...(turnUrl ? { turn: { urls: turnUrl, username: turnUser, credential: turnPass } } : {}), ...(urls.length ? { relays: urls } : {}) })
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibility)
+      window.addEventListener('online', this.onOnline)
+    }
+    this.publish()
+  }
+
+  disconnect(): void {
+    for (const s of this.sessions) s.stop()
+    this.sessions = []
+    this.remote = null
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibility)
+      window.removeEventListener('online', this.onOnline)
+    }
+    this.publish()
+  }
+
+  async setLive(live: boolean): Promise<void> {
+    this.record = { ...this.record, live }
+    this.save([])
+    await this.connect()
+  }
+
+  /** Phones drop connections while asleep, so rejoin after a long nap and say hello after a short one. */
+  private onVisibility = () => {
+    if (document.visibilityState === 'hidden') this.hiddenAt = this.now()
+    else if (this.hiddenAt && this.now() - this.hiddenAt > 30_000) void this.connect()
+    else this.sessions.forEach((s) => s.hello())
+  }
+  private onOnline = () => void this.connect()
+
+  /** Upgrades a watching phone once someone gives it the scorer code. */
+  async useScorerCode(code: string): Promise<boolean> {
+    const keys = await deriveKeys(code)
+    if (viewerCode(keys.pub) !== this.record.id) return false
+    this.keys = keys
+    this.record = { ...this.record, scorerCode: code, pub: toB64(keys.pub) }
+    this.save([])
+    this.publish()
+    return true
+  }
+
+  retrySave = () => this.save([])
+  settled = () => this.saves
+
+  // ---- internals
+  private add(events: LogEvent[]): void {
+    for (const e of events) {
+      this.byId.set(e.id, e)
+      this.lamport = Math.max(this.lamport, e.lamport)
+    }
+    this.resort()
+    this.publish()
+    this.record = { ...this.record, ...this.summary(), updatedAt: this.now() }
+    this.save(events)
+    this.publish()
+    const season = this.snap.projection?.folded.meta.season
+    const lib = getLibrary()
+    if (season && lib.ready && !lib.seasons.some((s) => s.id === season.id)) void saveSeason(season).catch(() => undefined)
+  }
+
+  private summary(): Partial<EventRecord> {
+    const p = this.snap.projection
+    if (!p) return {}
+    const { meta, finalized } = p.folded
+    return { name: meta.name, date: meta.date, kind: meta.kind, format: p.config.name, finalized, ...(meta.season ? { seasonId: meta.season.id } : {}) }
+  }
+
+  private resort(): void {
+    this.sorted = [...this.byId.values()].sort(compareEvents)
+    this.lamport = this.sorted.reduce((m, e) => Math.max(m, e.lamport), this.lamport)
+  }
+
+  private save(events: LogEvent[]): void {
+    this.unsaved.push(...events)
+    this.saves = this.saves.then(async () => {
+      const batch = [...this.unsaved]
+      const record = this.record
+      try {
+        await saveEntries(batch, record)
+        this.unsaved = this.unsaved.filter((e) => !batch.includes(e))
+        noteEvent(record)
+        if (this.snap.saveError) this.publish('')
+      } catch (e) {
+        this.publish(e instanceof Error ? e.message : String(e))
+      }
+    })
+  }
+
+  private build(saveError: string): LiveSnapshot {
+    const pending = this.record.writers.reduce((sum, w) => {
+      let n = 0
+      for (const e of this.sorted) if (e.writer === w && e.seq > (this.record.delivered[w] ?? 0)) n++
+      return sum + n
+    }, 0)
+    const same = this.snap?.events === this.sorted
+    return { record: this.record, events: this.sorted, projection: same ? this.snap.projection : project(this.sorted), canScore: !!this.keys, pending, sync: this.remote?.status ?? null, saveError }
+  }
+
+  private publish(saveError = this.snap.saveError): void {
+    this.snap = this.build(saveError)
+    this.subs.forEach((f) => f())
+  }
+}
+
+// ---------------------------------------------------------------- the open event
+
+let current: { id: string; live: Promise<LiveEvent> } | null = null
+
+/** One event is connected at a time; opening another closes the last. */
+export function openEvent(record: EventRecord): Promise<LiveEvent> {
+  if (current?.id === record.id) return current.live
+  void current?.live.then((l) => l.disconnect())
+  const live = LiveEvent.open(record).then(async (l) => {
+    await l.connect()
+    return l
+  })
+  current = { id: record.id, live }
+  return live
+}
+
+export async function startEvent(meta: EventMeta, config: EventConfig, live: boolean, bodies: EventBody[]): Promise<string> {
+  const ev = await LiveEvent.create(meta, config, { live })
+  ev.append(bodies)
+  await ev.settled()
+  const { record, saveError } = ev.getSnapshot()
+  if (saveError) throw new Error(`Couldn’t save the event: ${saveError}`)
+  void current?.live.then((l) => l.disconnect())
+  await ev.connect()
+  current = { id: record.id, live: Promise.resolve(ev) }
+  return record.id
+}
+
+export function forgetOpenEvent(id: string): void {
+  if (current?.id !== id) return
+  void current.live.then((l) => l.disconnect())
+  current = null
+}
+
+/** Joins by code. Details fill in when a phone that has them connects. */
+export async function joinEvent(role: 'S' | 'V', code: string): Promise<string> {
+  const keys = role === 'S' ? await deriveKeys(code) : null
+  const id = keys ? viewerCode(keys.pub) : code
+  const existing = await (await db()).get('events', id)
+  if (existing) {
+    if (current?.id === id) {
+      const l = await current.live
+      if (keys) await l.useScorerCode(code)
+      if (!existing.live) await l.setLive(true)
+      return id
+    }
+    const next: EventRecord = { ...existing, live: true, ...(keys ? { scorerCode: code, pub: toB64(keys.pub) } : {}) }
+    await saveEntries([], next)
+    noteEvent(next)
+    return id
+  }
+  const record: EventRecord = {
+    id, pub: keys ? toB64(keys.pub) : '', ...(keys ? { scorerCode: code } : {}), name: 'Joining…', date: '', kind: 'casual', format: '', finalized: false, live: true, updatedAt: Date.now(), writers: [], delivered: {},
+  }
+  await saveEntries([], record)
+  noteEvent(record)
+  return id
+}
+
+export const useLive = (live: LiveEvent) => useSyncExternalStore(live.subscribe, live.getSnapshot)
