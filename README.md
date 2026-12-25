@@ -14,13 +14,13 @@ One codebase, two versions:
 
 Fits the free plan. Nothing to create by hand: the first deploy makes the storage.
 
-1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages** and choose **Create**, then import this GitHub repository.
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages**, choose **Create application**, then pick this GitHub repository.
 2. Name the project `disc-putt-score` (it must match `name` in `wrangler.jsonc`). Leave the build command empty and the deploy command as `npx wrangler deploy`.
 3. Deploy. The app appears at `https://disc-putt-score.<your-subdomain>.workers.dev`. Every push to `main` deploys again.
 
 ### Turn on Google sign-in
 
-1. In [Google Cloud](https://console.cloud.google.com/auth/overview), create a project and set up **Google Auth Platform**: an app name, your email, and audience **External**. Under **Audience**, choose **Publish app**; until then only listed test users can sign in.
+1. In [Google Cloud](https://console.cloud.google.com/auth/overview), create a project and set up **Google Auth Platform**: an app name, your email, and audience **External**. Under **Audience**, choose **Publish app** so it leaves testing mode.
 2. Under **Clients**, create a **Web application** client. Add this redirect URI, with your own address: `https://disc-putt-score.<your-subdomain>.workers.dev/api/auth/callback/google`
 3. In Cloudflare, open the Worker's **Settings → Variables and Secrets** and add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, both as type **Secret**. The button appears by itself.
 
