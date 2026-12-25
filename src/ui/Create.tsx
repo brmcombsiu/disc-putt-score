@@ -125,6 +125,7 @@ export function Create({ route }: { route: Route }) {
       <Header title={config.name} parent="/" />
       <div className="rules-summary">
         {describeRules(config).map((r) => <p key={r}>{r}</p>)}
+        <p className="hint">Play it your way: Change rules lets you set the distances, putts, points and more.</p>
         <div className="actions">
           <button className="btn small" onClick={() => go(`${here}&edit=1`)}>Change rules</button>
           {custom && !lib.formats.some((f) => JSON.stringify(f) === JSON.stringify(config)) && <button className="btn small" onClick={() => { setFormatName(config.name === found?.name ? `${config.name} (house rules)` : config.name); setSaving(true) }}>Save for next time</button>}

@@ -1,5 +1,7 @@
 /** Deployment settings that are safe to edit without touching the app. */
 export const APP_NAME = 'Disc Putt Score'
+/** From package.json. Change it with `npm version <number> --no-git-tag-version`. */
+export const VERSION = String(import.meta.env.VITE_VERSION)
 /** Prefix for every storage, cache and channel name. Other apps share this web origin. */
 export const NS = 'disc-putt-score'
 /** Built for Cloudflare (`npm run build:cloud`): scores sync through the server, with sign-in and notifications. */

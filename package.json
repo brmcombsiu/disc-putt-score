@@ -1,7 +1,7 @@
 {
   "name": "disc-putt-score",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Phone-first scoring for disc golf putting leagues, party games and tournaments.",
   "type": "module",
   "engines": {

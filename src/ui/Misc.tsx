@@ -1,5 +1,5 @@
 import { Suspense, use, useEffect, useState, type ReactNode } from 'react'
-import { APP_NAME, CLOUD, PRACTICE_APP } from '../config/site'
+import { APP_NAME, CLOUD, PRACTICE_APP, VERSION } from '../config/site'
 import { saveFormat, saveSettings, useLibrary } from '../store/library'
 import { joinEvent } from '../store/live'
 import { parseCode, randomId } from '../sync/codes'
@@ -108,6 +108,7 @@ export function Settings() {
         <div className="grid"><Field label="Username"><input defaultValue={settings.turnUser} autoCapitalize="none" autoComplete="off" onBlur={(e) => set({ turnUser: e.target.value.trim() })} /></Field><Field label="Password"><input type="password" defaultValue={settings.turnPass} autoComplete="off" onBlur={(e) => set({ turnPass: e.target.value })} /></Field></div>
         <Field label="Introduction relays" hint="Leave empty for the built-in list. Every phone must use the same ones."><input defaultValue={settings.relays} placeholder="wss://relay.example.com" autoCapitalize="none" onBlur={(e) => set({ relays: e.target.value.trim() })} /></Field>
       </details>}
+      <p className="hint version">{APP_NAME} version {VERSION}</p>
     </main>
   )
 }

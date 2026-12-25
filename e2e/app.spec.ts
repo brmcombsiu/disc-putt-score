@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
+import pkg from '../package.json' with { type: 'json' }
 import { expect, test, type Page } from '@playwright/test'
 import { checkLayout, start, tap } from './util'
 
@@ -230,3 +231,17 @@ for (const mode of ['sizes 320 and 375', 'sizes 430 and sideways', 'dark colours
     }
     expect(problems).toEqual([])
   })
+
+test('newcomers see what the app is and how to start', async ({ page }) => {
+  await page.goto('./')
+  await expect(page.getByText('Pick a game below.')).toBeVisible()
+  await expect(page.getByText(/Every game here is customizable/)).toBeVisible()
+  await expect(page.getByText(`Version ${pkg.version}`)).toBeVisible()
+  await start(page, 'ladder', ['Ana', 'Ben'])
+  await tap(page, 'Make')
+  await page.goto('./#/')
+  await expect(page.getByText('How to get started')).toBeVisible()
+  await expect(page.getByText('Pick a game below.')).toBeHidden()
+  await page.goto('./#/settings')
+  await expect(page.getByText(`version ${pkg.version}`)).toBeVisible()
+})

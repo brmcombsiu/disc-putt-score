@@ -1,4 +1,4 @@
-import { APP_NAME, CLOUD, PRACTICE_APP } from '../config/site'
+import { APP_NAME, CLOUD, PRACTICE_APP, VERSION } from '../config/site'
 import type { EventConfig } from '../engine'
 import { FEATURED, MORE, PARTY } from '../presets'
 import type { EventRecord } from '../store/db'
@@ -45,6 +45,20 @@ export function Home() {
       {error && <p className="alert" role="alert">{error}</p>}
       {CLOUD && account?.expired && <button className="alert as-button" onClick={() => go('/account')}>You’ve been signed out, so changes aren’t backing up. <u>Sign in</u></button>}
 
+      <section className="intro" aria-label="About this app">
+        <p>Free scoring for disc golf putting leagues, party games and tournaments. Keep score on one phone or several, even with no signal.</p>
+        {/* Open for newcomers; tucked away once they've scored something. */}
+        <details open={!events.length}>
+          <summary>How to get started</summary>
+          <ol>
+            <li>Pick a game below.</li>
+            <li>Add who’s playing, then tap Start.</li>
+            <li>Tap Make or Miss for each putt. Standings update as you go.</li>
+          </ol>
+          <p className="hint">To score together or let people watch, open Share in your event. Got a code from someone? Tap Join.</p>
+        </details>
+      </section>
+
       {open.length > 0 && (
         <section aria-labelledby="h-open">
           <h2 id="h-open">Pick up where you left off</h2>
@@ -54,6 +68,7 @@ export function Home() {
 
       <section aria-labelledby="h-start">
         <h2 id="h-start">Start tonight’s league</h2>
+        <p className="hint">Every game here is customizable, party games too. Pick one, then tap Change rules to set your own distances, putts and points.</p>
         <div className="featured">
           {FEATURED.map((c, i) => (
             <button key={c.id} className={`feature f${i}`} onClick={() => go(`/new/${c.id}?as=league`)}>
@@ -95,6 +110,7 @@ export function Home() {
           )}
         </div>
       </section>
+      <p className="hint version">Version {VERSION}</p>
     </main>
   )
 }
