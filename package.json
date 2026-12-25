@@ -16,7 +16,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "build:cloud": "tsc -b && vite build --mode cloud",
+    "dev:cloud": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "e2e:cloud": "playwright test -c playwright.cloud.config.ts"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.1",
@@ -30,6 +34,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.63.0",
     "@types/node": "^26.6.12",
@@ -42,6 +47,7 @@
     "fake-indexeddb": "^6.2.9",
     "fast-check": "^5.0.1",
     "globals": "^17.15.1",
+    "http_ece": "^1.2.3",
     "jsdom": "^31.3.0",
     "typescript": "6.0",
     "typescript-eslint": "^8.77.0",
@@ -50,6 +56,7 @@
     "vitest": "^5.1.2",
     "workbox-build": "^7.4.1",
     "workbox-window": "^7.4.1",
+    "wrangler": "^4.177.0",
     "ws": "^8.23.4"
   },
   "overrides": {

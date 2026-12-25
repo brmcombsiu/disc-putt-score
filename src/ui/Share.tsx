@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { APP_NAME } from '../config/site'
+import { APP_NAME, CLOUD } from '../config/site'
 import { formatCode, parseCode } from '../sync/codes'
 import { appUrl, eventFile, resultsCard, resultsLink, shareFile } from '../sync/share'
 import { attempt, Choice, copy, QR, say, shareLink, Toggle } from './components'
@@ -21,16 +21,18 @@ export function Share({ live, snap, p }: EventProps) {
 
   const asScorer = role === 'S' && !!record.scorerCode
   const shown = formatCode(asScorer ? 'S' : 'V', asScorer ? (record.scorerCode ?? '') : record.id)
-  const link = appUrl(`/join?c=${shown}`)
-  const state = !sync ? '' : sync.peers.length ? `Connected to ${sync.peers.map((x) => x.name).join(', ')}.` : sync.detail || (sync.state === 'error' ? 'Couldn’t connect.' : 'Waiting for other phones to join.')
+  const link = CLOUD && !asScorer ? `${location.origin}/l/${record.id}` : appUrl(`/join?c=${shown}`)
+  const others = sync ? [sync.peers.map((x) => x.name).join(', '), sync.watching ? `${sync.watching} watching` : ''].filter(Boolean).join(', ') : ''
+  const cloudState = !sync ? '' : sync.state === 'online' ? `Live.${others ? ` Also here: ${others}.` : ''}${pending ? '' : ' Every score is saved online.'}` : sync.detail || (sync.state === 'error' ? 'Couldn’t connect.' : 'No connection. Keep scoring; everything sends when you’re back.')
+  const state = CLOUD ? cloudState : !sync ? '' : sync.peers.length ? `Connected to ${sync.peers.map((x) => x.name).join(', ')}.` : sync.detail || (sync.state === 'error' ? 'Couldn’t connect.' : 'Waiting for other phones to join.')
   return (
     <>
       <section aria-labelledby="h-live">
-        <h2 id="h-live">Live on other phones</h2>
-        <Toggle label="Connect to other phones" hint="Phones talk directly. A public service introduces them; it never sees the scores." checked={record.live} onChange={(v) => attempt(live.setLive(v))} />
+        <h2 id="h-live">{CLOUD ? 'Live scores' : 'Live on other phones'}</h2>
+        <Toggle label={CLOUD ? 'Save online and share live' : 'Connect to other phones'} hint={CLOUD ? 'Anyone with the link can watch, even when this phone is off.' : 'Phones talk directly. A public service introduces them; it never sees the scores.'} checked={record.live} onChange={(v) => attempt(live.setLive(v))} />
         {record.live && (
           <>
-            <p role="status">{state}{pending > 0 && ` ${pending} ${pending === 1 ? 'entry is' : 'entries are'} saved here and waiting to be sent.`}{pending === 0 && !!sync?.peers.length && ' Everything here is on another phone too.'}</p>
+            <p role="status">{state}{pending > 0 && ` ${pending} ${pending === 1 ? 'entry is' : 'entries are'} saved here and waiting to be sent.`}{!CLOUD && pending === 0 && !!sync?.peers.length && ' Everything here is on another phone too.'}</p>
             {snap.canScore && <Choice label="Invite someone to" value={role} options={[['V', 'Watch'], ['S', 'Score']]} onChange={setRole} />}
             <div className={`invite ${asScorer ? 'secret' : ''}`}>
               <QR text={link} label={`QR code to ${asScorer ? 'score' : 'watch'} this event`} />
@@ -38,7 +40,7 @@ export function Share({ live, snap, p }: EventProps) {
               {asScorer && <p className="note">Anyone with this code can change scores. Share it with scorers only.</p>}
               <div className="actions"><button className="btn primary" onClick={() => void shareLink(p.folded.meta.name, link)}>Send link</button><button className="btn" onClick={() => void copy(shown, 'Code')}>Copy code</button></div>
             </div>
-            <p className="hint">Keep at least one phone with the scores open. Phones that were asleep catch up when they’re both open again.</p>
+            {!CLOUD && <p className="hint">Keep at least one phone with the scores open. Phones that were asleep catch up when they’re both open again.</p>}
           </>
         )}
       </section>

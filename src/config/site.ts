@@ -2,6 +2,8 @@
 export const APP_NAME = 'Disc Putt Score'
 /** Prefix for every storage, cache and channel name. Other apps share this web origin. */
 export const NS = 'disc-putt-score'
+/** Built for Cloudflare (`npm run build:cloud`): scores sync through the server, with sign-in and notifications. */
+export const CLOUD = import.meta.env.VITE_CLOUD === '1'
 /** Practice app linked from Home and Settings. Set to null to hide the link. */
 export const PRACTICE_APP: { name: string; blurb: string; url: string } | null = {
   name: 'Putter Test',

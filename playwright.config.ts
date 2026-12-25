@@ -6,6 +6,7 @@ const url = `http://localhost:${PORT}/disc-putt-score/`
 
 export default defineConfig({
   testDir: 'e2e',
+  testIgnore: 'cloud/**',
   fullyParallel: true,
   timeout: 40_000,
   expect: { timeout: 5_000 },

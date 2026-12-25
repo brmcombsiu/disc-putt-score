@@ -1,6 +1,40 @@
 # Disc Putt Score
 
-Phone-first scoring for disc golf putting leagues, party games and tournaments. It runs entirely in the browser, works offline, and lets several phones score one event together. There is no server or account.
+Phone-first scoring for disc golf putting leagues, party games and tournaments. It works offline and lets several phones score one event together.
+
+One codebase, two versions:
+
+| | Cloudflare (`npm run build:cloud`) | GitHub Pages (`npm run build`) |
+|---|---|---|
+| Live scores | Through a server that is always on | Directly between phones that are open at the same time |
+| Watch link | Works when every scorer's phone is off | Needs a scorer's phone open |
+| Backup, sign-in, player stats, notifications | Yes | No |
+
+## Put it on Cloudflare
+
+Fits the free plan. Nothing to create by hand: the first deploy makes the storage.
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages** and choose **Create**, then import this GitHub repository.
+2. Name the project `disc-putt-score` (it must match `name` in `wrangler.jsonc`). Leave the build command empty and the deploy command as `npx wrangler deploy`.
+3. Deploy. The app appears at `https://disc-putt-score.<your-subdomain>.workers.dev`. Every push to `main` deploys again.
+
+### Turn on Google sign-in
+
+1. In [Google Cloud](https://console.cloud.google.com/auth/overview), create a project and set up **Google Auth Platform**: an app name, your email, and audience **External**. Under **Audience**, choose **Publish app**; until then only listed test users can sign in.
+2. Under **Clients**, create a **Web application** client. Add this redirect URI, with your own address: `https://disc-putt-score.<your-subdomain>.workers.dev/api/auth/callback/google`
+3. In Cloudflare, open the Worker's **Settings → Variables and Secrets** and add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, both as type **Secret**. The button appears by itself.
+
+Microsoft, Discord and Facebook work the same way: `MICROSOFT_…`, `DISCORD_…` or `FACEBOOK_…` in the two names, and that word at the end of the redirect URI. If you move to your own domain, add its redirect URI too.
+
+### What the server keeps
+
+- **Events:** the full log, under the event's code. Anyone with the viewer code can read it; only entries signed with the scorer code are accepted. A scorer can delete the online copy under **Manage**.
+- **Accounts:** name, email, roster, seasons, saved formats and scorer codes, so another phone can pick up scoring. Deleting the account erases them.
+- **Players:** each roster player's final results and up to 10 phones to notify. These are found by the player's random ID, which anyone who can watch one of their events can see.
+
+### Run it locally
+
+`npm run dev:cloud` runs the Worker and the app together. For sign-in, put the Google settings in `.dev.vars` and add `http://localhost:8787/api/auth/callback/google` as a redirect URI.
 
 ## Put it on GitHub Pages
 
@@ -21,6 +55,7 @@ npm install
 npm run dev        # development server
 npm run check      # lint, types, unit tests, production build
 npm run e2e        # browser tests against the production build
+npm run build:cloud && npm run e2e:cloud   # the same for the Cloudflare version
 ```
 
 `npm run e2e` needs a browser once: `npx playwright install chromium`.
@@ -47,7 +82,7 @@ Each event has two codes, shared by QR, link or typing:
 
 Every tap is saved on the phone first. When phones are connected they compare what they hold and swap only what's missing. If two scorers enter different results for the same putt, the later entry counts and the putt is flagged under **History** until someone picks.
 
-Good to know:
+Good to know, on the GitHub Pages version:
 
 - Phones exchange scores only while both are open. Leave one phone or a laptop on the board all night.
 - Free public Nostr relays introduce the phones to each other. They can see connection details such as IP addresses, but not scores. Then the phones talk directly (WebRTC, encrypted), which means connected phones can also see each other's IP address.
@@ -63,6 +98,8 @@ src/presets/   formats as plain data
 src/store/     IndexedDB, the open event, device library
 src/sync/      transports, sync protocol, signing, share links and files
 src/ui/        screens
+src/cloud/     account, backup and notifications on the phone (Cloudflare version)
+worker/        the server: event rooms, accounts, players, sign-in, push
 src/config/    name and links that are safe to edit
 ```
 
@@ -72,7 +109,9 @@ src/config/    name and links that are safe to edit
 
 **Adding a mechanic:** add a kind to `ContestConfig` or `ScorerConfig` and implement it in `src/engine/contest/` or `src/engine/scoring/units.ts`. The compiler points out what else needs a case.
 
-**Adding a hosted backend:** implement `SyncAdapter` in `src/sync/adapter.ts` (connect, send to a peer, report peers) and pass it as `remote` to `LiveEvent.connect()`. The log, outbox, merging and signatures stay the same.
+**The server is another phone.** An event room (`worker/room.ts`) is one Durable Object that speaks the same sync protocol, runs the same engine and checks the same signatures. Phones save first and send second, so scoring never waits for it.
+
+**Adding a different backend:** implement `SyncAdapter` in `src/sync/adapter.ts` (connect, send to a peer, report peers) and pass it as `remote` to `LiveEvent.connect()`. The log, outbox, merging and signatures stay the same.
 
 **Signatures:** the scorer code derives an Ed25519 key, and the viewer code is a fingerprint of its public half. Phones drop entries not signed with the event's key. Scorers share one key, so the name beside a score is a label, not proof of who entered it.
 
@@ -80,4 +119,4 @@ src/config/    name and links that are safe to edit
 
 Every project on `<username>.github.io` shares one browser storage area. This app prefixes everything with `disc-putt-score`, checks its offline files at each launch, and restores any that another app removed.
 
-[Putter Test](https://brmcombsiu.github.io/putter-test/) currently deletes other apps' offline files whenever it updates. Scores aren't affected, but if that happens this app needs a connection the next time it opens. The link to Putter Test is set in `src/config/site.ts`.
+[Putter Test](https://brmcombsiu.github.io/putter-test/) only clears its own offline files. The link to it is set in `src/config/site.ts`.

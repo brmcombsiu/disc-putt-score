@@ -1,4 +1,4 @@
-import { APP_NAME, PRACTICE_APP } from '../config/site'
+import { APP_NAME, CLOUD, PRACTICE_APP } from '../config/site'
 import type { EventConfig } from '../engine'
 import { FEATURED, MORE, PARTY } from '../presets'
 import type { EventRecord } from '../store/db'
@@ -30,16 +30,20 @@ export function EventRow({ e }: { e: EventRecord }) {
 }
 
 export function Home() {
-  const { events, formats, seasons, error } = useLibrary()
+  const { events, formats, seasons, error, account, claims } = useLibrary()
   const open = events.filter((e) => !e.finalized)
   const season = seasons[0]
   return (
     <main className="page home">
       <header className="masthead">
         <h1 tabIndex={-1}>{APP_NAME}</h1>
-        <button className="btn small" onClick={() => go('/join')}>Join</button>
+        <div className="actions">
+          {CLOUD && !account && <button className="btn small quiet" onClick={() => go('/account')}>Sign in</button>}
+          <button className="btn small" onClick={() => go('/join')}>Join</button>
+        </div>
       </header>
       {error && <p className="alert" role="alert">{error}</p>}
+      {CLOUD && account?.expired && <button className="alert as-button" onClick={() => go('/account')}>You’ve been signed out, so changes aren’t backing up. <u>Sign in</u></button>}
 
       {open.length > 0 && (
         <section aria-labelledby="h-open">
@@ -82,9 +86,10 @@ export function Home() {
         <h2 id="h-club">Your league</h2>
         <div className="list">
           <button className="format-row" onClick={() => go(season ? `/season/${season.id}` : '/season')}><span className="grow"><strong>Season standings</strong><span>{season ? season.name : 'Add weekly results into a points table.'}</span></span><Icon name="next" size={20} /></button>
+          {CLOUD && <button className="format-row" onClick={() => go('/account')}><span className="grow"><strong>{account?.name || 'You'}</strong><span>{claims.length ? 'Your stats, notifications and account.' : 'Your stats, backup and notifications.'}</span></span><Icon name="next" size={20} /></button>}
           <button className="format-row" onClick={() => go('/players')}><span className="grow"><strong>Players</strong><span>Roster, handicaps and divisions.</span></span><Icon name="next" size={20} /></button>
           {events.length > 0 && <button className="format-row" onClick={() => go('/events')}><span className="grow"><strong>All events</strong><span>{events.length} on this phone.</span></span><Icon name="next" size={20} /></button>}
-          <button className="format-row" onClick={() => go('/settings')}><span className="grow"><strong>Settings</strong><span>Your name, sound, backups.</span></span><Icon name="next" size={20} /></button>
+          <button className="format-row" onClick={() => go('/settings')}><span className="grow"><strong>Settings</strong><span>{CLOUD ? 'Your name, sound, files.' : 'Your name, sound, backups.'}</span></span><Icon name="next" size={20} /></button>
           {PRACTICE_APP && (
             <a className="format-row" href={PRACTICE_APP.url} target="_blank" rel="noopener"><span className="grow"><strong>{PRACTICE_APP.name}</strong><span>{PRACTICE_APP.blurb}. Opens a separate app.</span></span><Icon name="out" size={20} /></a>
           )}

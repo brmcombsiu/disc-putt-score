@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { isBracketable, isFieldContest, sideName, type Card, type EventBody, type Player } from '../engine'
+import { CLOUD } from '../config/site'
 import { removeEvent, useLibrary } from '../store/library'
 import { forgetOpenEvent } from '../store/live'
 import { randomId } from '../sync/codes'
@@ -47,8 +48,9 @@ export function Manage({ live, p, base }: EventProps) {
       {open?.kind === 'note' && <NoteSheet onClose={close} onSave={(text) => { live.append([{ t: 'note', text }]); close(); say('Added to the history.') }} />}
       {open?.kind === 'delete' && (
         <Sheet title="Delete this event?" onClose={close}>
-          <p>It’s removed from this phone, along with your scorer code. Other phones keep their copies.</p>
-          <button className="btn danger big" onClick={() => { const { id } = live.getSnapshot().record; forgetOpenEvent(id); go('/', true); attempt(removeEvent(id), 'Event deleted from this phone.') }}>Delete event</button>
+          <p>{CLOUD ? 'It’s removed from your phones, along with your scorer code. People who joined keep watching the online copy.' : 'It’s removed from this phone, along with your scorer code. Other phones keep their copies.'}</p>
+          <button className="btn danger big" onClick={() => { const { id } = live.getSnapshot().record; forgetOpenEvent(id); go('/', true); attempt(removeEvent(id), 'Event deleted from this phone.') }}>{CLOUD ? 'Delete from my phones' : 'Delete event'}</button>
+          {CLOUD && <button className="btn quiet danger" onClick={() => attempt(live.eraseOnline().then(() => { const { id } = live.getSnapshot().record; forgetOpenEvent(id); go('/', true); return removeEvent(id) }), 'Deleted everywhere online.')}>Delete the online copy too</button>}
         </Sheet>
       )}
     </>

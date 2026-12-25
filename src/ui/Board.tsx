@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { isFieldContest, playerStats, sideName, type Standing } from '../engine'
+import { CLOUD } from '../config/site'
+import { removeClaim } from '../store/library'
 import { randomId } from '../sync/codes'
 import { useLibrary } from '../store/library'
-import { Icon, Sheet, say, Field } from './components'
+import { attempt, Icon, Sheet, say, Field } from './components'
 import type { EventProps } from './Event'
 import { useWakeLock } from './feedback'
 import { back, go } from './router'
+import { claim, Follow } from './You'
 import { CorrectSheet, Scorecard, type CellPick } from './Scorecard'
 
 export const placeText = (s: Standing) => (s.withdrawn ? 'WD' : `${s.tied ? 'T' : ''}${s.place}`)
@@ -29,7 +32,7 @@ function Table({ rows, p, onOpen, unit }: { rows: Standing[]; p: EventProps['p']
 }
 
 export function Board({ live, snap, p, base, tv }: EventProps & { tv?: boolean }) {
-  const { settings } = useLibrary()
+  const { settings, claims } = useLibrary()
   const [open, setOpen] = useState<string | null>(null)
   const [cell, setCell] = useState<CellPick | null>(null)
   const [division, setDivision] = useState('')
@@ -57,10 +60,18 @@ export function Board({ live, snap, p, base, tv }: EventProps & { tv?: boolean }
       {p.bracket && <BracketView live={live} snap={snap} p={p} base={base} />}
       {p.pools.size > 1 ? [...p.pools].map(([name, rows]) => <section key={name} aria-label={name}><h2>{name}</h2><Table rows={rows} p={p} unit={units} onOpen={(s) => setOpen(s.sideId)} /></section>) : hasTable && <Table rows={shown} p={p} unit={units} onOpen={(s) => setOpen(s.sideId)} />}
       {!p.standings.length && <p className="empty">Nobody has checked in yet.</p>}
+      {CLOUD && !snap.canScore && snap.record.live && <Follow p={p} eventId={snap.record.id} />}
       <div className="actions"><button className="btn" onClick={() => go(`${base}/board?tv=1`)}>Big screen</button><button className="btn" onClick={() => go(`${base}/finish`)}>{p.folded.finalized ? 'Results and payouts' : 'Finish and payouts'}</button></div>
       {open && (
         <Sheet title={sideName(p.folded, p.sides.get(open))} onClose={() => setOpen(null)}>
           <Stats p={p} sideId={open} />
+          {CLOUD && <div className="actions">{p.sides.get(open)?.playerIds.map((id) => {
+            const name = p.folded.players.get(id)?.name ?? '?'
+            const many = (p.sides.get(open)?.playerIds.length ?? 0) > 1
+            return claims.some((c) => c.id === id)
+              ? <button key={id} className="btn small quiet" onClick={() => attempt(removeClaim(id), `${name} is no longer you.`)}>{many ? `${name} isn’t me` : 'This isn’t me'}</button>
+              : <button key={id} className="btn small" onClick={() => claim(id, name, snap.record.id)}>{many ? `I’m ${name}` : 'This is me'}</button>
+          })}</div>}
           {openCards.map((r) => (
             <div key={r.cardId}>
               <h3>{p.cards.find((c) => c.id === r.cardId)?.label}</h3>

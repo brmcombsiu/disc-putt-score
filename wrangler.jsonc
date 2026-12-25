@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // If you rename this, use the same name for the project in the Cloudflare dashboard.
+  "name": "disc-putt-score",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Runs before every deploy, so the dashboard needs no build command.
+  "build": { "command": "npm run build:cloud" },
+  // Sign-in settings are entered in the dashboard. Keep them when deploying.
+  "keep_vars": true,
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist-cloud",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/l/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOM", "class_name": "EventRoom" },
+      { "name": "ACCOUNT", "class_name": "Account" },
+      { "name": "DIRECTORY", "class_name": "Directory" },
+      { "name": "PLAYER", "class_name": "PlayerIndex" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventRoom", "Account", "Directory", "PlayerIndex"] }],
+  // Per address, per minute. A whole league can share one Wi-Fi address.
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "4127", "simple": { "limit": 600, "period": 60 } }]
+}

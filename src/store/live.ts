@@ -1,11 +1,14 @@
 import { useSyncExternalStore } from 'react'
+import { CLOUD } from '../config/site'
 import { compareEvents, project, slotKey, undoTargets, versionVector, type AttemptBody, type EventBody, type EventConfig, type EventMeta, type LogEvent, type Outcome, type Projection, type Turn } from '../engine'
 import { deriveKeys, fromB64, newScorerCode, randomId, toB64, viewerCode, type Keys } from '../sync/codes'
 import { isLogEvent } from '../sync/guard'
-import { signEvent, verifyEvent } from '../sync/signing'
+import { eraseText } from '../cloud/types'
+import { signEvent, signText, verifyEvent } from '../sync/signing'
 import type { SyncAdapter } from '../sync/adapter'
 import { SyncSession, type Replica, type SyncStatus } from '../sync/protocol'
 import { tabsAdapter } from '../sync/tabs'
+import { cloudAdapter } from '../sync/cloud'
 import { p2pAdapter } from '../sync/p2p'
 import { db, loadLog, saveEntries, type EventRecord } from './db'
 import { getLibrary, noteEvent, saveSeason } from './library'
@@ -152,8 +155,18 @@ export class LiveEvent implements Replica {
     return good
   }
 
-  delivered(vv: Record<string, number>): void {
+  waiting = () => this.snap.pending > 0 || (this.record.cloud ?? 0) < this.sorted.length
+
+  delivered(vv: Record<string, number>, cloud = false): void {
     let changed = false
+    if (cloud) {
+      // Counts entries still being saved here too: the server can confirm one before this phone's disk does.
+      const held = Object.entries(versionVector(this.sorted)).reduce((sum, [w, n]) => sum + Math.min(n, vv[w] ?? 0), 0)
+      if (held !== this.record.cloud) {
+        this.record = { ...this.record, cloud: held }
+        changed = true
+      }
+    }
     const next = { ...this.record.delivered }
     for (const w of this.record.writers) {
       const n = vv[w] ?? 0
@@ -169,10 +182,10 @@ export class LiveEvent implements Replica {
   }
 
   // ---- connections
-  async connect(adapters: { tabs?: SyncAdapter; remote?: SyncAdapter } = {}): Promise<void> {
+  async connect(adapters: { tabs?: SyncAdapter | false; remote?: SyncAdapter } = {}): Promise<void> {
     this.disconnect()
     const info = { room: this.record.id }
-    if (adapters.tabs ?? typeof BroadcastChannel !== 'undefined') {
+    if (adapters.tabs !== false && (adapters.tabs ?? typeof BroadcastChannel !== 'undefined')) {
       const tabs = new SyncSession(adapters.tabs ?? tabsAdapter, this, () => undefined)
       this.sessions.push(tabs)
       void tabs.start(info)
@@ -180,7 +193,7 @@ export class LiveEvent implements Replica {
     if (this.record.live) {
       const { turnUrl, turnUser, turnPass, relays } = getLibrary().settings
       const urls = relays.split(/[\s,]+/).filter((u) => /^wss?:\/\//.test(u))
-      const remote = new SyncSession(adapters.remote ?? p2pAdapter, this, () => this.publish())
+      const remote = new SyncSession(adapters.remote ?? (CLOUD ? cloudAdapter() : p2pAdapter), this, () => this.onRemote())
       this.sessions.push(remote)
       this.remote = remote
       void remote.start({ ...info, ...(turnUrl ? { turn: { urls: turnUrl, username: turnUser, credential: turnPass } } : {}), ...(urls.length ? { relays: urls } : {}) })
@@ -190,6 +203,32 @@ export class LiveEvent implements Replica {
       window.addEventListener('online', this.onOnline)
     }
     this.publish()
+  }
+
+  /** The server has now sent everything it had for this event. */
+  private onRemote(): void {
+    if (this.record.needsLog && this.remote?.status.synced) {
+      const { needsLog: _done, ...rest } = this.record
+      this.record = rest
+      this.save([])
+    }
+    this.publish()
+  }
+
+  /** Resolves true once the server and this phone hold the same entries. */
+  whenBackedUp(ms: number): Promise<boolean> {
+    return new Promise((done) => {
+      const check = () => {
+        const failed = this.remote?.status.state === 'error'
+        if (!failed && !(this.remote?.status.synced && !this.waiting())) return
+        clearTimeout(timer)
+        off()
+        void this.saves.then(() => done(!failed))
+      }
+      const off = this.subscribe(check)
+      const timer = setTimeout(() => { off(); done(false) }, ms)
+      check()
+    })
   }
 
   disconnect(): void {
@@ -228,6 +267,16 @@ export class LiveEvent implements Replica {
     return true
   }
 
+  /** Removes the event from the server for everyone. Copies already on phones stay. */
+  async eraseOnline(): Promise<void> {
+    if (!this.keys) throw new Error('Only a scorer can delete the online copy.')
+    const at = Date.now()
+    const { id } = this.record
+    const res = await fetch(`/api/room/${id}/erase`, { method: 'POST', body: JSON.stringify({ at, sig: signText(eraseText(id, at), this.keys) }) }).catch(() => null)
+    if (!res?.ok) throw new Error(res ? 'The server couldn’t delete it. Check this phone’s clock and try again.' : 'No connection. Try again when you have signal.')
+    this.disconnect()
+  }
+
   retrySave = () => this.save([])
   settled = () => this.saves
 
@@ -239,7 +288,7 @@ export class LiveEvent implements Replica {
     }
     this.resort()
     this.publish()
-    this.record = { ...this.record, ...this.summary(), updatedAt: this.now() }
+    this.record = { ...this.record, ...this.summary(), total: this.sorted.length, updatedAt: this.now() }
     this.save(events)
     this.publish()
     const season = this.snap.projection?.folded.meta.season
@@ -319,8 +368,10 @@ export async function startEvent(meta: EventMeta, config: EventConfig, live: boo
   return record.id
 }
 
-export function forgetOpenEvent(id: string): void {
-  if (current?.id !== id) return
+export const isOpen = (id: string) => current?.id === id
+
+export function forgetOpenEvent(id?: string): void {
+  if (!current || (id !== undefined && current.id !== id)) return
   void current.live.then((l) => l.disconnect())
   current = null
 }

@@ -15,6 +15,7 @@ const bytes = (e: LogEvent): Uint8Array<ArrayBuffer> => {
   return new TextEncoder().encode(canonical({ id, eventId, writer, seq, lamport, at, by, body }))
 }
 
+export const signText = (s: string, keys: Keys) => toB64(ed25519.sign(new TextEncoder().encode(s), keys.secret))
 export const signEvent = (e: LogEvent, keys: Keys): LogEvent => ({ ...e, sig: toB64(ed25519.sign(bytes(e), keys.secret)) })
 
 let nativeKey: { pub: string; key: Promise<CryptoKey | null> } | null = null

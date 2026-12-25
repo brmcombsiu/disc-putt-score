@@ -2,10 +2,11 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-export default defineConfig({
+// `--mode cloud` builds the version served by the Cloudflare Worker.
+export default defineConfig(({ mode }) => ({
   // Relative, so one build works at /any-repo-name/, on a custom domain, or from a local folder server.
   base: process.env.BASE_PATH ?? './',
-  build: { target: 'es2022' },
+  build: { target: 'es2022', outDir: mode === 'cloud' ? 'dist-cloud' : 'dist' },
   plugins: [
     react(),
     VitePWA({
@@ -32,4 +33,4 @@ export default defineConfig({
       },
     }),
   ],
-})
+}))

@@ -21,6 +21,9 @@ function hash(s: string): string {
   return h.toString(36)
 }
 
+/** Hosts may redirect /index.html to /. Browsers refuse to open a page from a saved redirect, so keep only its contents. */
+const plain = (res: Response) => (res.redirected ? new Response(res.body, { status: res.status, headers: res.headers }) : res)
+
 /** Fetches whatever the cache lacks. Resolves true only when everything is present. */
 async function fill(): Promise<boolean> {
   const cache = await caches.open(CACHE)
@@ -29,7 +32,7 @@ async function fill(): Promise<boolean> {
     try {
       const res = await fetch(u, { cache: 'no-cache' })
       if (!res.ok) return false
-      await cache.put(u, res)
+      await cache.put(u, plain(res))
       return true
     } catch {
       return false
@@ -65,8 +68,26 @@ self.addEventListener('fetch', (e) => {
     const cache = await caches.open(CACHE)
     const hit = await cache.match(key)
     if (hit) return hit
-    const res = await fetch(request)
+    const res = plain(await fetch(request))
     if (res.ok) await cache.put(key, res.clone())
     return res
+  })())
+})
+
+// ---- notifications, sent by the server on the Cloudflare version
+self.addEventListener('push', (e) => {
+  let n: { title?: string; body?: string; path?: string; tag?: string } = {}
+  try { n = e.data?.json() as typeof n } catch { /* show something anyway: phones require it */ }
+  e.waitUntil(self.registration.showNotification(n.title ?? 'Disc Putt Score', { body: n.body ?? '', icon: scoped('icon-192.png'), tag: n.tag ?? 'news', data: { path: n.path ?? '/' } }))
+})
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close()
+  const { path } = e.notification.data as { path: string }
+  e.waitUntil((async () => {
+    const url = scoped(`./#${path.startsWith('/') ? path : '/'}`)
+    const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => c.url.startsWith(self.registration.scope))
+    if (!open) return void (await self.clients.openWindow(url))
+    await open.focus()
+    await open.navigate(url).catch(() => null)
   })())
 })

@@ -1,4 +1,6 @@
-import { Suspense, use, useState } from 'react'
+import { Suspense, use, useEffect, useState } from 'react'
+import { refreshPush } from '../cloud/push'
+import { CLOUD } from '../config/site'
 import { isFieldContest, sideName, type Card, type CardResult, type Projection } from '../engine'
 import { getLibrary, useLibrary } from '../store/library'
 import { openEvent, useLive, type LiveEvent, type LiveSnapshot } from '../store/live'
@@ -13,6 +15,7 @@ import { Score } from './Score'
 import { Share } from './Share'
 import { FormatEditor } from './FormatEditor'
 import { randomId } from '../sync/codes'
+import { Follow } from './You'
 
 export interface EventProps { live: LiveEvent; snap: LiveSnapshot; p: Projection; base: string }
 
@@ -21,6 +24,11 @@ export function SyncChip({ snap, base }: { snap: LiveSnapshot; base: string }) {
   const { sync, pending, record, saveError } = snap
   if (saveError) return <span className="sync bad">Not saved</span>
   const peers = sync?.peers.length ?? 0
+  if (CLOUD) {
+    const online = sync?.state === 'online'
+    const label = !record.live ? 'This phone only' : pending ? (online ? 'Sending…' : `${pending} to send`) : online ? 'Live' : 'Offline'
+    return <button className={`sync ${online && record.live && !pending ? 'good' : ''}`} onClick={() => go(`${base}/share`)}>{label}<span className="sr"> Open sharing</span></button>
+  }
   const text = !record.live ? 'This phone only' : peers ? `${peers + 1} phones` : pending ? `${pending} to send` : 'No phones nearby'
   return <button className={`sync ${peers ? 'good' : ''}`} onClick={() => go(`${base}/share`)} >{text}<span className="sr"> Open sharing</span></button>
 }
@@ -42,6 +50,10 @@ function Loaded({ id, route }: { id: string; route: Route }) {
   const snap = useLive(live)
   const base = `/e/${id}`
   const p = snap.projection
+  const { claims } = useLibrary()
+  // Lets the event's room know this phone wants to hear about these players.
+  const mine = CLOUD && !!p && !p.folded.finalized && claims.some((c) => p.folded.players.has(c.id))
+  useEffect(() => { if (mine) void refreshPush(id).catch(() => undefined) }, [mine, id])
   const page = route.parts[2] ?? ''
   if (!p) return <main className="page"><Header title="Joining" parent="/" /><Waiting live={live} snap={snap} /></main>
   const props: EventProps = { live, snap, p, base }
@@ -76,6 +88,16 @@ function Loaded({ id, route }: { id: string; route: Route }) {
 
 function Waiting({ live, snap }: { live: LiveEvent; snap: LiveSnapshot }) {
   const s = snap.sync
+  if (CLOUD) {
+    const empty = s?.synced
+    return (
+      <div className="waiting">
+        <p className="big-text">{empty ? 'Nothing here yet' : s?.state === 'error' ? 'This event is gone' : 'Getting the scores…'}</p>
+        <p>{empty ? 'Check the code. If it’s right, the scorer’s phone hasn’t been online since the event started. It will appear here as soon as it is.' : s?.detail || 'This needs a connection the first time.'}</p>
+        <button className="btn" onClick={() => void live.connect()}>Try again</button>
+      </div>
+    )
+  }
   return (
     <div className="waiting">
       <p className="big-text">{s?.peers.length ? 'Connected. Getting the scores…' : 'Looking for a phone that has this event…'}</p>
@@ -116,6 +138,7 @@ function Cards({ snap, p, base }: EventProps) {
         </section>
       ))}
       {snap.canScore && cards.length > 0 && !active.length && !p.folded.finalized && !(p.bracket && !p.bracket.champion) && <button className="btn primary big" onClick={() => go(`${base}/finish`)}>Every card is in. Finish up</button>}
+      {CLOUD && snap.record.live && <Follow p={p} eventId={snap.record.id} />}
       {done.length > 0 && <section aria-labelledby="h-done"><h2 id="h-done">Done</h2><div className="list">{done.map(({ c, r }) => <CardRow key={c.id} p={p} card={c} r={r} base={base} />)}</div></section>}
     </>
   )

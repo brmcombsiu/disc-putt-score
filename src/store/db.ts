@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { NS } from '../config/site'
+import type { ItemKind, Profile } from '../cloud/types'
 import type { EventConfig, LogEvent, SeasonConfig } from '../engine'
 
 export interface EventRecord {
@@ -20,7 +21,18 @@ export interface EventRecord {
   writers: string[]
   /** Highest entry per writer confirmed held by another device. */
   delivered: Record<string, number>
+  /** Entries here, and how many of them the server has confirmed. */
+  total?: number
+  cloud?: number
+  /** Came from the account; the scores still have to be fetched. */
+  needsLog?: boolean
 }
+
+/** A player on the roster or in an event who is the person using this phone. */
+export interface Claim { id: string; name: string }
+/** Signed-in account as last seen, so the app knows who you are with no signal. */
+export interface AccountState extends Profile { rev: number; expired?: boolean }
+export interface Dirty { kind: ItemKind; id: string; at: number; deleted?: boolean }
 
 export interface RosterPlayer { id: string; name: string; handicap: number; division?: string; archived?: boolean }
 
@@ -35,10 +47,12 @@ export interface Settings {
   turnUser: string
   turnPass: string
   relays: string
+  /** This phone gets notifications. */
+  notify: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  scorerName: '', theme: 'auto', sound: true, haptics: true, keepAwake: true, buttonSide: 'right', turnUrl: '', turnUser: '', turnPass: '', relays: '',
+  scorerName: '', theme: 'auto', sound: true, haptics: true, keepAwake: true, buttonSide: 'right', turnUrl: '', turnUser: '', turnPass: '', relays: '', notify: false,
 }
 
 interface Schema extends DBSchema {
@@ -48,13 +62,20 @@ interface Schema extends DBSchema {
   formats: { key: string; value: EventConfig }
   seasons: { key: string; value: SeasonConfig }
   kv: { key: string; value: unknown }
+  claims: { key: string; value: Claim }
+  dirty: { key: string; value: Dirty }
 }
 
 let dbp: Promise<IDBPDatabase<Schema>> | null = null
 
 export function db(): Promise<IDBPDatabase<Schema>> {
-  dbp ??= openDB<Schema>(NS, 1, {
-    upgrade(d) {
+  dbp ??= openDB<Schema>(NS, 2, {
+    upgrade(d, from) {
+      if (from < 2) {
+        d.createObjectStore('claims', { keyPath: 'id' })
+        d.createObjectStore('dirty')
+      }
+      if (from >= 1) return
       d.createObjectStore('events', { keyPath: 'id' })
       d.createObjectStore('log', { keyPath: 'id' }).createIndex('eventId', 'eventId')
       d.createObjectStore('roster', { keyPath: 'id' })

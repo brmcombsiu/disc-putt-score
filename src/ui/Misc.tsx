@@ -1,5 +1,5 @@
-import { Suspense, use, useState, type ReactNode } from 'react'
-import { APP_NAME, PRACTICE_APP } from '../config/site'
+import { Suspense, use, useEffect, useState, type ReactNode } from 'react'
+import { APP_NAME, CLOUD, PRACTICE_APP } from '../config/site'
 import { saveFormat, saveSettings, useLibrary } from '../store/library'
 import { joinEvent } from '../store/live'
 import { parseCode, randomId } from '../sync/codes'
@@ -17,7 +17,8 @@ export function Join({ route }: { route: Route }) {
   const [name, setName] = useState(settings.scorerName)
   const [busy, setBusy] = useState(false)
   // A pasted invite link works too.
-  const parsed = parseCode(code.split('c=').pop() ?? '')
+  const watch = /\/l(?:ive)?\/([0-9A-Za-z]{12})/.exec(code)?.[1]
+  const parsed = parseCode(watch ? `V${watch}` : (code.split('c=').pop() ?? ''))
   const submit = async () => {
     if (!parsed) return
     setBusy(true)
@@ -38,9 +39,20 @@ export function Join({ route }: { route: Route }) {
         {code.trim().length > 14 && !parsed && <p className="alert" role="alert">That code isn’t complete. It has a letter and 12 more characters.</p>}
         <button className="btn primary big" disabled={!parsed || busy}>{busy ? 'Joining…' : parsed?.role === 'S' ? 'Join to score' : 'Join to watch'}</button>
       </form>
-      <p className="hint">Joining connects your phone directly to the others in this event. A public service introduces them; it never sees the scores.</p>
+      {!CLOUD && <p className="hint">Joining connects your phone directly to the others in this event. A public service introduces them; it never sees the scores.</p>}
     </main>
   )
+}
+
+/** A shared live link: no form, straight to the board. */
+export function Live({ route }: { route: Route }) {
+  const code = parseCode(`V${route.parts[1] ?? ''}`)?.code
+  const card = route.query.get('card')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (code) joinEvent('V', code).then((id) => go(card ? `/e/${id}/score/${encodeURIComponent(card)}` : `/e/${id}/board`, true), (e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+  }, [code, card])
+  return <main className="page"><Header title="Live scores" parent="/" />{!code || error ? <p>{error || 'This link is incomplete. Ask for it again.'}</p> : <p className="loading">Opening…</p>}</main>
 }
 
 export function Settings() {
@@ -74,7 +86,7 @@ export function Settings() {
       </section>
       <section aria-labelledby="s-data">
         <h2 id="s-data">Files and backup</h2>
-        <p>Scores live on this phone. Browsers can clear them if you don’t visit for a while, so keep a backup of anything that matters.</p>
+        <p>{CLOUD ? 'Events shared live are saved online. Sign in to get them back on a new phone, or keep your own copy as a file.' : 'Scores live on this phone. Browsers can clear them if you don’t visit for a while, so keep a backup of anything that matters.'}</p>
         <div className="actions">
           <label className={`btn ${busy ? 'off' : ''}`}>{busy ? 'Opening…' : 'Open a file'}<input type="file" accept=".json,application/json" className="sr" disabled={busy} onChange={(e) => { void open(e.target.files?.[0]); e.target.value = '' }} /></label>
           <button className="btn" onClick={() => attempt(backupFile().then((f) => shareFile(`disc-putt-score-backup-${today()}.json`, JSON.stringify(f), 'application/json')))}>Back up {events.length || ''} {events.length === 1 ? 'event' : 'events'}</button>
@@ -86,13 +98,13 @@ export function Settings() {
         <p role="status">{{ ready: 'Ready to use with no signal.', checking: 'Checking offline files…', partial: 'Some offline files are missing. Stay online for a moment to restore them.', unsupported: 'This browser can’t store the app for offline use.' }[offline]}</p>
       </section>
       {PRACTICE_APP && <section aria-labelledby="s-more"><h2 id="s-more">Practice</h2><a className="format-row" href={PRACTICE_APP.url} target="_blank" rel="noopener"><span className="grow"><strong>{PRACTICE_APP.name}</strong><span>{PRACTICE_APP.blurb}. Opens a separate app.</span></span><Icon name="out" size={20} /></a></section>}
-      <details>
+      {!CLOUD && <details>
         <summary>Connection, advanced</summary>
         <p className="hint">Some mobile networks block direct links between phones. A TURN server you pay for or run can relay the encrypted traffic. Set the same one on each phone that has trouble.</p>
         <Field label="TURN server"><input defaultValue={settings.turnUrl} placeholder="turn:example.com:3478" autoCapitalize="none" onBlur={(e) => set({ turnUrl: e.target.value.trim() })} /></Field>
         <div className="grid"><Field label="Username"><input defaultValue={settings.turnUser} autoCapitalize="none" autoComplete="off" onBlur={(e) => set({ turnUser: e.target.value.trim() })} /></Field><Field label="Password"><input type="password" defaultValue={settings.turnPass} autoComplete="off" onBlur={(e) => set({ turnPass: e.target.value })} /></Field></div>
         <Field label="Introduction relays" hint="Leave empty for the built-in list. Every phone must use the same ones."><input defaultValue={settings.relays} placeholder="wss://relay.example.com" autoCapitalize="none" onBlur={(e) => set({ relays: e.target.value.trim() })} /></Field>
-      </details>
+      </details>}
     </main>
   )
 }

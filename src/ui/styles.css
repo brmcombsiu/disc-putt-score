@@ -294,3 +294,7 @@ ul.alert { display: grid; gap: 0.25rem; }
 .tv .who-sub { font-size: clamp(0.9375rem, 1.8vmin, 1.4rem); }
 .tv .total { font-size: clamp(1.5rem, 5vmin, 4rem); }
 @media (min-width: 60rem) { .tv .two .standings { columns: 2; column-gap: 3rem; } .tv .standings li { break-inside: avoid; } .tv .bracket { grid-auto-flow: column; grid-auto-columns: minmax(14rem, 1fr); overflow-x: auto; } }
+
+/* Sign-in: Google asks for its own colours on its button. */
+.signin { gap: 0.75rem; }
+.signin.google { background: #fff; color: #1f1f1f; box-shadow: inset 0 0 0 1px #747775; }

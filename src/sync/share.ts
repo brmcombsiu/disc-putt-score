@@ -1,6 +1,6 @@
 import { mergeLogs, versionVector, type EventConfig, type LogEvent, type Projection, type SeasonConfig } from '../engine'
 import { isEventConfig } from '../engine'
-import { APP_NAME, NS } from '../config/site'
+import { APP_NAME, CLOUD, NS } from '../config/site'
 import { db, loadLog, saveEntries, type EventRecord, type RosterPlayer } from '../store/db'
 import { forgetOpenEvent, LiveEvent } from '../store/live'
 import { getLibrary, loadLibrary, noteEvent, saveFormat, savePlayers, saveSeason } from '../store/library'
@@ -105,7 +105,7 @@ export async function importFile(text: string): Promise<ImportResult> {
     const fresh = good.filter((e) => !known.has(e.id))
     let scorerCode = existing?.scorerCode
     if (!scorerCode && typeof b.scorerCode === 'string' && viewerCode((await deriveKeys(b.scorerCode)).pub) === id) scorerCode = b.scorerCode
-    const base: EventRecord = existing ?? { id, pub: b.pub, name: '', date: '', kind: 'casual', format: '', finalized: false, live: false, updatedAt: Date.now(), writers: [], delivered: {} }
+    const base: EventRecord = existing ?? { id, pub: b.pub, name: '', date: '', kind: 'casual', format: '', finalized: false, live: CLOUD, updatedAt: Date.now(), writers: [], delivered: {} }
     // The file itself proves another copy exists of what it contains.
     const vv = versionVector(good)
     const delivered = { ...base.delivered }

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { isBracketable, isFieldContest, type EventConfig, type EventMeta, type Player } from '../engine'
+import { CLOUD } from '../config/site'
 import { findPreset } from '../presets'
 import type { RosterPlayer } from '../store/db'
 import { removeFormat, saveFormat, savePlayers, saveSettings, useLibrary } from '../store/library'
@@ -72,7 +73,7 @@ export function Create({ route }: { route: Route }) {
   const [picked, setPicked] = useState<string[]>([])
   const [opts, setOpts] = useState<SetupOptions>(() => ({ ...DEFAULT_SETUP, order: kind === 'casual' ? 'listed' : 'random', matchups: kind === 'tournament' ? 'single' : 'pairs', perCard: found && !isFieldContest(found.contest) ? 6 : 4 }))
   const [seasonId, setSeasonId] = useState(() => (kind === 'league' ? (lib.seasons[0]?.id ?? '') : ''))
-  const [live, setLive] = useState(kind !== 'casual')
+  const [live, setLive] = useState(CLOUD || kind !== 'casual')
   const [scorer, setScorer] = useState(lib.settings.scorerName)
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -156,7 +157,7 @@ export function Create({ route }: { route: Route }) {
         <Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value || today())} /></Field>
         {kind !== 'casual' && lib.seasons.length > 0 && <Field label="Season"><select value={seasonId} onChange={(e) => setSeasonId(e.target.value)}><option value="">Not part of a season</option>{lib.seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>}
         <Field label="Scoring as" hint="Shown next to the scores you enter."><input value={scorer} maxLength={40} autoComplete="name" onChange={(e) => setScorer(e.target.value)} /></Field>
-        <Toggle label="Score on more than one phone" hint="Phones connect directly. A public service introduces them; it never sees the scores." checked={live} onChange={setLive} />
+        <Toggle label={CLOUD ? 'Save online and share live' : 'Score on more than one phone'} hint={CLOUD ? 'Others can score with you or watch with a link. Turn it off to keep this on your phone only.' : 'Phones connect directly. A public service introduces them; it never sees the scores.'} checked={live} onChange={setLive} />
       </section>
 
       <div className="dock">

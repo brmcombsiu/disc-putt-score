@@ -1,19 +1,22 @@
 import { Component, useEffect, type ReactNode } from 'react'
-import { APP_NAME } from '../config/site'
+import { APP_NAME, CLOUD } from '../config/site'
 import { useLibrary } from '../store/library'
 import { Header, Toaster } from './components'
 import { Create } from './Create'
 import { EventPage } from './Event'
 import { Home } from './Home'
 import { Events, Players, SeasonPage } from './League'
-import { FormatPage, Join, ResultsPage, Settings } from './Misc'
+import { FormatPage, Join, Live, ResultsPage, Settings } from './Misc'
 import { go, useRoute, type Route } from './router'
+import { You } from './You'
 
 function Page({ route }: { route: Route }) {
+  if (CLOUD && route.parts[0] === 'account') return <You route={route} />
   switch (route.parts[0]) {
     case undefined: return <Home />
     case 'new': return <Create key={route.path} route={route} />
     case 'e': return <EventPage route={route} />
+    case 'live': return <Live key={route.path} route={route} />
     case 'join': return <Join key={route.query.get('c')} route={route} />
     case 'players': return <Players />
     case 'events': return <Events />
