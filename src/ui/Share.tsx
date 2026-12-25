@@ -37,6 +37,7 @@ export function Share({ live, snap, p }: EventProps) {
             <div className={`invite ${asScorer ? 'secret' : ''}`}>
               <QR text={link} label={`QR code to ${asScorer ? 'score' : 'watch'} this event`} />
               <p className="code">{shown}</p>
+              {snap.canScore && !p.folded.finalized && <p className="hint">Anyone who joins can ask to play. You’ll see their name here and add them.</p>}
               {asScorer && <p className="note">Anyone with this code can change scores. Share it with scorers only.</p>}
               <div className="actions"><button className="btn primary" onClick={() => void shareLink(p.folded.meta.name, link)}>Send link</button><button className="btn" onClick={() => void copy(shown, 'Code')}>Copy code</button></div>
             </div>

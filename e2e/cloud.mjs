@@ -17,7 +17,7 @@ export const googleCode = (person, authorizeUrl) => {
 
 export async function startCloud({ port = 0, bindings = {} } = {}) {
   const pushes = []
-  const state = { pushStatus: 201 }
+  const state = { pushStatus: 201, secret: 'test-secret' }
   const { outputFiles } = await build({ entryPoints: [join(root, 'worker/index.ts')], bundle: true, format: 'esm', target: 'es2023', write: false, external: ['cloudflare:workers'], conditions: ['workerd', 'worker', 'browser'] })
   const mf = new Miniflare(convertV4MiniflareOptions({
     port, host: '127.0.0.1', modules: true, script: outputFiles[0].text, compatibilityDate: '2026-12-01',
@@ -44,7 +44,9 @@ export async function startCloud({ port = 0, bindings = {} } = {}) {
       if (req.url === 'https://oauth2.googleapis.com/token') {
         const f = new URLSearchParams(await req.text())
         const c = JSON.parse(Buffer.from(f.get('code'), 'base64url').toString())
-        if (f.get('client_secret') !== 'test-secret' || createHash('sha256').update(f.get('code_verifier')).digest('base64url') !== c.challenge) return new Response('{}', { status: 400 })
+        // As Google does, the secret is checked before the code.
+        if (f.get('client_secret') !== state.secret) return Response.json({ error: 'invalid_client' }, { status: 401 })
+        if (createHash('sha256').update(f.get('code_verifier')).digest('base64url') !== c.challenge) return Response.json({ error: 'invalid_grant' }, { status: 400 })
         return Response.json({ id_token: `x.${b64(JSON.stringify({ iss: 'https://accounts.google.com', aud: c.aud, nonce: c.nonce, exp: Date.now() / 1000 + 600, ...c.person }))}.x` })
       }
       return new Response('', { status: 599 })

@@ -1,8 +1,9 @@
 import type { LogEvent } from '../engine'
+import { readAsk, type Ask } from './ask'
 import type { ConnectionState, RoomInfo, SyncAdapter, SyncConnection } from './adapter'
 
 type VV = Record<string, number>
-type Message = { t: 'hello'; vv: VV; pub: string; name: string; role: 'scorer' | 'viewer' } | { t: 'events'; events: unknown[] } | { t: 'ack'; vv: VV }
+type Message = { t: 'hello'; vv: VV; pub: string; name: string; role: 'scorer' | 'viewer'; ask?: Ask } | { t: 'events'; events: unknown[] } | { t: 'ack'; vv: VV }
 
 /** What the sync layer needs from local storage. */
 export interface Replica {
@@ -10,7 +11,7 @@ export interface Replica {
   /** Version vector of what is safely on disk. Sending it doubles as a receipt. */
   vector(): VV
   pub(): string
-  identity(): { name: string; role: 'scorer' | 'viewer' }
+  identity(): { name: string; role: 'scorer' | 'viewer'; ask?: Ask }
   /** Called with the other side's public key. False if it doesn't match the room. */
   acceptPub(pub: string): boolean
   /** Verifies, stores, and returns only the entries that were new and valid. */
@@ -21,7 +22,7 @@ export interface Replica {
   waiting?(): boolean
 }
 
-export interface PeerInfo { id: string; name: string; role: 'scorer' | 'viewer' }
+export interface PeerInfo { id: string; name: string; role: 'scorer' | 'viewer'; ask?: Ask }
 export interface SyncStatus {
   state: ConnectionState
   /** Other people's devices. The server itself isn't listed. */
@@ -29,6 +30,8 @@ export interface SyncStatus {
   detail?: string
   /** People watching through the server. */
   watching?: number
+  /** People asking to play. */
+  asks?: Ask[]
   /** The server has sent everything it holds. */
   synced?: boolean
 }
@@ -109,7 +112,10 @@ export class SyncSession {
   }
 
   private refresh(): void {
-    if (!this.cloud) this.status = { ...this.status, peers: [...this.peers.values()].filter((p) => p !== null) }
+    if (!this.cloud) {
+      const peers = [...this.peers.values()].filter((p) => p !== null)
+      this.status = { ...this.status, peers, asks: peers.flatMap((p) => p.ask ?? []) }
+    }
     this.onStatus()
   }
 
@@ -123,9 +129,10 @@ export class SyncSession {
       if (h.pub && !this.replica.acceptPub(h.pub)) return
       // Pass the room's key on at once to anyone still waiting for it.
       if (!knewKey && this.replica.pub() && !this.cloud) this.hello()
-      const first = !this.peers.get(from)
-      this.peers.set(from, { id: from, name: String(h.name ?? '').slice(0, 40) || 'Someone', role: h.role === 'scorer' ? 'scorer' : 'viewer' })
-      if (first) this.refresh()
+      const before = this.peers.get(from)
+      const ask = readAsk(h.ask)
+      this.peers.set(from, { id: from, name: String(h.name ?? '').slice(0, 40) || 'Someone', role: h.role === 'scorer' ? 'scorer' : 'viewer', ...(ask ? { ask } : {}) })
+      if (!before || before.ask?.id !== ask?.id || before.ask?.name !== ask?.name) this.refresh()
       const theirs = h.vv
       this.held = { ...theirs }
       if (this.adapter.remote) this.replica.delivered(theirs, this.cloud)
@@ -153,9 +160,9 @@ export class SyncSession {
       this.status = { ...this.status, synced: true }
       this.onStatus()
     } else if (this.cloud && m.t === 'room') {
-      const { people, watching } = m as { people?: unknown; watching?: unknown }
+      const { people, watching, asks } = m as { people?: unknown; watching?: unknown; asks?: unknown }
       const list = Array.isArray(people) ? (people as Partial<PeerInfo>[]) : []
-      this.status = { ...this.status, peers: list.map((p) => ({ id: String(p.id), name: String(p.name).slice(0, 40), role: p.role === 'scorer' ? 'scorer' : 'viewer' })), watching: Number(watching) || 0 }
+      this.status = { ...this.status, peers: list.map((p) => ({ id: String(p.id), name: String(p.name).slice(0, 40), role: p.role === 'scorer' ? 'scorer' : 'viewer' })), watching: Number(watching) || 0, asks: Array.isArray(asks) ? asks.flatMap((a) => readAsk(a) ?? []) : [] }
       this.onStatus()
     }
   }

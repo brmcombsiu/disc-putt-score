@@ -15,6 +15,10 @@ const GOOGLE = <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true
 const ERRORS: Record<string, string> = {
   cancelled: 'Sign-in was cancelled. Nothing changed.',
   failed: 'Sign-in didn’t finish. Try again.',
+  secret: 'This site’s sign-in key was refused. Whoever runs the site needs to enter the client secret again.',
+  address: 'This site’s web address isn’t on the sign-in provider’s list. Whoever runs the site needs to add it.',
+  expired: 'That sign-in took too long or was already used. Try again.',
+  session: 'This browser lost track of the sign-in. Try again, and finish in the same window you started in.',
   taken: 'That sign-in already belongs to another account here. Sign out first to use it.',
   unavailable: 'That sign-in isn’t set up on this site.',
 }

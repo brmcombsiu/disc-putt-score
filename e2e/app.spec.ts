@@ -133,7 +133,7 @@ test('pools feed a bracket, and late arrivals join a card', async ({ page }) => 
   await page.getByRole('button', { name: 'Back to the event' }).click()
   await expect(page.getByRole('heading', { name: '5-Station Ladder' })).toBeVisible()
   await page.getByRole('button', { name: 'Manage' }).click()
-  await page.getByRole('button', { name: 'Add late arrivals' }).click()
+  await page.getByRole('button', { name: 'Add players' }).click()
   await page.getByLabel('Add a player by name').fill('Zed')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByRole('button', { name: 'Check in 1' }).click()

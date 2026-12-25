@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { isBracketable, isFieldContest, sideName, type Card, type EventBody, type Player } from '../engine'
 import { CLOUD } from '../config/site'
-import { removeEvent, useLibrary } from '../store/library'
+import { removeEvent, savePlayers, useLibrary } from '../store/library'
 import { forgetOpenEvent } from '../store/live'
 import { randomId } from '../sync/codes'
-import { PlayerPicker, toPlayer } from './Create'
+import { newPlayer, PlayerPicker, toPlayer } from './Create'
+import type { RosterPlayer } from '../store/db'
+import { isSame, type Ask } from '../sync/ask'
 import { attempt, Choice, Field, NumberField, say, Sheet, Stepper, Toggle } from './components'
 import type { EventProps } from './Event'
 import { go } from './router'
@@ -12,8 +14,8 @@ import { canSpread } from './setup'
 
 type Open = { kind: 'add' } | { kind: 'player'; id: string } | { kind: 'card'; id: string | null } | { kind: 'bracket' } | { kind: 'delete' } | { kind: 'note' } | null
 
-export function Manage({ live, p, base }: EventProps) {
-  const [open, setOpen] = useState<Open>(null)
+export function Manage({ live, snap, p, base, add }: EventProps & { add?: boolean }) {
+  const [open, setOpen] = useState<Open>(add && !p.folded.finalized ? { kind: 'add' } : null)
   const { folded, config } = p
   const close = () => setOpen(null)
   const locked = folded.finalized
@@ -30,7 +32,7 @@ export function Manage({ live, p, base }: EventProps) {
       <section aria-labelledby="m-players">
         <h2 id="m-players">Players <span className="count">{folded.players.size}</span></h2>
         <div className="list">{[...folded.players.values()].map((x) => <button key={x.id} className="format-row slim" disabled={locked} onClick={() => setOpen({ kind: 'player', id: x.id })}><span className="grow"><strong>{x.name}</strong></span><span className="hint">{x.status === 'withdrawn' ? 'Withdrawn' : [x.division, x.handicap ? `hcp ${x.handicap}` : ''].filter(Boolean).join(', ')}</span></button>)}</div>
-        {!locked && <button className="btn" onClick={() => setOpen({ kind: 'add' })}>Add late arrivals</button>}
+        {!locked && <button className="btn" onClick={() => setOpen({ kind: 'add' })}>Add players{snap.asks.length ? ` (${snap.asks.length} asking)` : ''}</button>}
       </section>
 
       <section aria-labelledby="m-cards">
@@ -41,7 +43,7 @@ export function Manage({ live, p, base }: EventProps) {
       </section>
       <div className="actions">{!locked && <button className="btn" onClick={() => setOpen({ kind: 'note' })}>Add a note</button>}<button className="btn quiet danger" onClick={() => setOpen({ kind: 'delete' })}>Delete from this phone</button></div>
 
-      {open?.kind === 'add' && <AddSheet live={live} p={p} onClose={close} />}
+      {open?.kind === 'add' && <AddSheet live={live} p={p} asks={snap.asks} onClose={close} />}
       {open?.kind === 'player' && <PlayerSheet live={live} player={folded.players.get(open.id)} onClose={close} />}
       {open?.kind === 'card' && <CardSheet key={open.id ?? 'new'} live={live} p={p} card={p.cards.find((c) => c.id === open.id)} onClose={close} />}
       {open?.kind === 'bracket' && <BracketSheet live={live} p={p} base={base} onClose={close} />}
@@ -64,12 +66,18 @@ function NoteSheet({ onClose, onSave }: { onClose: () => void; onSave: (t: strin
 
 type SheetProps = Pick<EventProps, 'live' | 'p'> & { onClose: () => void }
 
-function AddSheet({ live, p, onClose }: SheetProps) {
+function AddSheet({ live, p, asks, onClose }: SheetProps & { asks: Ask[] }) {
   const { roster } = useLibrary()
   const [picked, setPicked] = useState<string[]>([])
+  const [skipped, setSkipped] = useState<string[]>([])
+  // Someone already on the roster keeps their entry, so their season carries on.
+  const joining = asks.filter((a) => !skipped.includes(a.id)).map((a): RosterPlayer => roster.find((r) => r.id === a.id) ?? roster.find((r) => isSame(a, r)) ?? { ...newPlayer(a.name), id: a.id })
+  const chosen = [...new Map([...joining, ...picked.flatMap((id) => roster.find((r) => r.id === id) ?? [])].filter((r) => !p.folded.players.has(r.id)).map((r) => [r.id, r])).values()]
   const { size } = p.config.sides
   const save = () => {
-    const players = picked.flatMap((id) => roster.find((r) => r.id === id) ?? []).map(toPlayer)
+    const players = chosen.map(toPlayer)
+    const fresh = joining.filter((j) => !roster.some((r) => r.id === j.id && !r.archived))
+    if (fresh.length) savePlayers(fresh.map(({ archived: _was, ...r }) => r)).catch(() => say('Couldn’t save the roster.'))
     const bodies: EventBody[] = players.map((player) => ({ t: 'player', player }))
     const sideIds: string[] = []
     if (size === 1) sideIds.push(...players.map((x) => x.id))
@@ -95,7 +103,15 @@ function AddSheet({ live, p, onClose }: SheetProps) {
     say(isFieldContest(p.config.contest) && p.cards.length ? 'Checked in and added to the smallest card.' : 'Checked in. Add them to a card next.')
     onClose()
   }
-  return <Sheet title="Late arrivals" onClose={onClose}><PlayerPicker picked={picked} onChange={setPicked} exclude={[...p.folded.players.keys()]} />{size > 1 && <p className="hint">Picked in order, {size} to a team.</p>}<button className="btn primary big" disabled={!picked.length} onClick={save}>Check in {picked.length || ''}</button></Sheet>
+  return <Sheet title="Add players" onClose={onClose}>
+    {asks.length > 0 && (
+      <section aria-labelledby="a-ask">
+        <h3 id="a-ask">Asking to play</h3>
+        <div className="chips" role="group" aria-labelledby="a-ask">{asks.map((a) => { const on = !skipped.includes(a.id); return <button key={a.id} className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => setSkipped(on ? [...skipped, a.id] : skipped.filter((x) => x !== a.id))}>{a.name}</button> })}</div>
+        {skipped.length > 0 && <button className="btn small quiet" onClick={() => { live.ignoreAsks(skipped); setSkipped([]) }}>Ignore {skipped.length === 1 ? 'the one' : `the ${skipped.length}`} not picked</button>}
+      </section>
+    )}
+    <PlayerPicker picked={picked} onChange={setPicked} exclude={[...p.folded.players.keys()]} />{size > 1 && <p className="hint">Picked in order, {size} to a team.</p>}<button className="btn primary big" disabled={!chosen.length} onClick={save}>Check in {chosen.length || ''}</button></Sheet>
 }
 
 function PlayerSheet({ live, player, onClose }: { live: EventProps['live']; player: Player | undefined; onClose: () => void }) {

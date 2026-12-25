@@ -26,6 +26,8 @@ Fits the free plan. Nothing to create by hand: the first deploy makes the storag
 
 Microsoft, Discord and Facebook work the same way: `MICROSOFT_…`, `DISCORD_…` or `FACEBOOK_…` in the two names, and that word at the end of the redirect URI. If you move to your own domain, add its redirect URI too.
 
+If sign-in fails, the message says why. "Sign-in key was refused" means the client secret is wrong: paste it again.
+
 ### What the server keeps
 
 - **Events:** the full log, under the event's code. Anyone with the viewer code can read it; only entries signed with the scorer code are accepted. A scorer can delete the online copy under **Manage**.

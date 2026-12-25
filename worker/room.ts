@@ -4,6 +4,7 @@ import { eraseText, type Notice, type PlayerResult, type PushTarget } from '../s
 import { compareEvents, isFieldContest, playerStats, project, sideName, type LogEvent, type Projection } from '../src/engine'
 import { fromB64, viewerCode } from '../src/sync/codes'
 import { isLogEvent } from '../src/sync/guard'
+import { isSame, readAsk, type Ask } from '../src/sync/ask'
 import { verifyEvent } from '../src/sync/signing'
 import { directory, player, type Env } from './env'
 import { sendPush, type Vapid } from './push'
@@ -16,6 +17,7 @@ const CHUNK = 200
 const MAX_ENTRIES = 20_000
 const MAX_PEOPLE = 500
 const MAX_FOLLOWERS = 200
+const MAX_ASKS = 100
 const MAX_MESSAGE = 2_000_000
 /** Free plans allow 50 outside requests per run. */
 const PUSH_BATCH = 40
@@ -94,6 +96,10 @@ export class EventRoom extends DurableObject<Env> {
       }
       flush()
     }
+    const ask = this.pub ? readAsk(m.ask) : null
+    const asks = this.kv.get<Ask[]>('asks') ?? []
+    // Kept, so the scorer sees it even if both phones are never on at once.
+    if (ask && !asks.some((a) => same(a, ask))) this.kv.put('asks', [...asks.filter((a) => a.id !== ask.id), ask].slice(-MAX_ASKS))
     this.send(ws, { t: 'synced' })
     this.announce()
   }
@@ -163,16 +169,21 @@ export class EventRoom extends DurableObject<Env> {
         const a = ws.deserializeAttachment() as { person?: Person } | null
         return ws.readyState === WebSocket.OPEN && a?.person ? [{ ws, person: a.person }] : []
       })
+      const asks = this.kv.get<Ask[]>('asks') ?? []
       for (const { ws, person } of here) {
         const others = here.filter((x) => x.person.id !== person.id).map((x) => x.person)
-        this.send(ws, { t: 'room', people: others.filter((p) => p.role === 'scorer').slice(0, 30), watching: others.filter((p) => p.role !== 'scorer').length })
+        this.send(ws, { t: 'room', people: others.filter((p) => p.role === 'scorer').slice(0, 30), watching: others.filter((p) => p.role !== 'scorer').length, asks })
       }
     }, 400)
   }
 
   // ---- results and notifications
   private async changed(fresh: LogEvent[]): Promise<void> {
-    const players = [...new Set(fresh.flatMap((e) => (e.body.t === 'player' ? [e.body.player.id] : [])))]
+    const added = fresh.flatMap((e) => (e.body.t === 'player' ? [e.body.player] : []))
+    const players = [...new Set(added.map((x) => x.id))]
+    const asks = this.kv.get<Ask[]>('asks') ?? []
+    const left = asks.filter((a) => !added.some((x) => isSame(a, x)))
+    if (left.length < asks.length) { this.kv.put('asks', left); this.announce() }
     if (players.length) this.ctx.waitUntil(this.watch(players, true))
     // Finishes go through an alarm, which survives restarts and retries.
     if (this.kv.get('published') || fresh.some((e) => e.body.t === 'finalized')) await this.ctx.storage.setAlarm(Date.now() + 1500)

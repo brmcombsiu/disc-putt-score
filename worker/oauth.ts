@@ -1,6 +1,12 @@
 import { fromB64, toB64 } from '../src/sync/codes'
 import type { Env } from './env'
 
+/** Why a sign-in failed, in the words the You page understands. */
+export class SignInError extends Error {
+  constructor(readonly code: 'session' | 'secret' | 'address' | 'expired', detail: string) { super(detail) }
+}
+const REASONS: Record<string, SignInError['code']> = { invalid_client: 'secret', unauthorized_client: 'secret', redirect_uri_mismatch: 'address', invalid_grant: 'expired' }
+
 export interface Person { sub: string; name: string; email: string }
 interface Tokens { access_token?: string; id_token?: string }
 interface Provider {
@@ -76,14 +82,20 @@ export async function complete(env: Env, request: Request, provider: string): Pr
   const url = new URL(request.url)
   const p = PROVIDERS[provider]
   const keys = keysFor(env, provider)
-  const saved = JSON.parse(new TextDecoder().decode(fromB64(cookie(request, COOKIE)))) as Pending
-  if (!p || !keys || saved.provider !== provider || !saved.state || url.searchParams.get('state') !== saved.state) throw new Error('state')
+  const kept = cookie(request, COOKIE)
+  if (!kept) throw new SignInError('session', 'no cookie')
+  const saved = JSON.parse(new TextDecoder().decode(fromB64(kept))) as Pending
+  if (!p || !keys || saved.provider !== provider || !saved.state || url.searchParams.get('state') !== saved.state) throw new SignInError('session', 'state')
   if (url.searchParams.get('error')) return 'cancelled'
   const res = await fetch(p.token, {
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'authorization_code', code: url.searchParams.get('code') ?? '', redirect_uri: `${url.origin}/api/auth/callback/${provider}`, client_id: keys.clientId, client_secret: keys.secret, code_verifier: saved.verifier }).toString(),
   })
-  if (!res.ok) throw new Error(`token ${res.status}`)
+  if (!res.ok) {
+    const why = str(((await res.json().catch(() => null)) as { error?: unknown } | null)?.error)
+    const code = REASONS[why]
+    throw code ? new SignInError(code, why) : new Error(`token ${res.status} ${why}`)
+  }
   return { person: await p.person((await res.json()) as Tokens, keys.clientId, saved.nonce), link: saved.link }
 }

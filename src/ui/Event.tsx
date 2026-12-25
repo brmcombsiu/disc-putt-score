@@ -1,14 +1,15 @@
-import { Suspense, use, useEffect, useState } from 'react'
+import { Suspense, use, useEffect, useRef, useState } from 'react'
 import { refreshPush } from '../cloud/push'
 import { CLOUD } from '../config/site'
 import { isFieldContest, sideName, type Card, type CardResult, type Projection } from '../engine'
 import { getLibrary, useLibrary } from '../store/library'
 import { openEvent, useLive, type LiveEvent, type LiveSnapshot } from '../store/live'
-import { Header } from './components'
+import { Header, say } from './components'
 import { Board } from './Board'
 import { Finish } from './Finish'
 import { showDate } from './Home'
 import { Manage } from './Manage'
+import { AskToPlay } from './Play'
 import { Review } from './Review'
 import { go, type Route } from './router'
 import { Score } from './Score'
@@ -16,6 +17,8 @@ import { Share } from './Share'
 import { FormatEditor } from './FormatEditor'
 import { randomId } from '../sync/codes'
 import { Follow } from './You'
+
+const wants = (asks: { name: string }[]) => (asks.length === 1 ? `${asks[0]?.name ?? ''} wants to play` : `${asks.length} people want to play`)
 
 export interface EventProps { live: LiveEvent; snap: LiveSnapshot; p: Projection; base: string }
 
@@ -55,6 +58,15 @@ function Loaded({ id, route }: { id: string; route: Route }) {
   const mine = CLOUD && !!p && !p.folded.finalized && claims.some((c) => p.folded.players.has(c.id))
   useEffect(() => { if (mine) void refreshPush(id).catch(() => undefined) }, [mine, id])
   const page = route.parts[2] ?? ''
+  // Other pages show a banner; the scoring screen has no room for one.
+  const scoring = page === 'score'
+  const { asks, canScore } = snap
+  const told = useRef(new Set<string>())
+  useEffect(() => {
+    const fresh = scoring && canScore && !p?.folded.finalized ? asks.filter((a) => !told.current.has(a.id)) : []
+    for (const a of fresh) told.current.add(a.id)
+    if (fresh.length) say(`${wants(fresh)}. Add them in Manage.`)
+  }, [asks, canScore, scoring, p?.folded.finalized])
   if (!p) return <main className="page"><Header title="Joining" parent="/" /><Waiting live={live} snap={snap} /></main>
   const props: EventProps = { live, snap, p, base }
   const alert = snap.saveError ? <p className="alert" role="alert">Scores are on screen but this phone couldn’t save them ({snap.saveError}). Free up some space, then <button className="link" onClick={live.retrySave}>try again</button>.</p> : null
@@ -73,10 +85,12 @@ function Loaded({ id, route }: { id: string; route: Route }) {
       {p.folded.conflicts.length > 0 && page !== 'review' && (
         <button className="alert as-button" onClick={() => go(`${base}/review`)}>{p.folded.conflicts.length === 1 ? 'Two scorers disagree on a putt.' : `Scorers disagree on ${p.folded.conflicts.length} putts.`} <u>Review</u></button>
       )}
+      {canScore && asks.length > 0 && !p.folded.finalized && page !== 'manage' && <button className="alert as-button" onClick={() => go(`${base}/manage?add=1`)}>{wants(asks)}. <u>Add</u></button>}
+      {(page === '' || page === 'board') && <AskToPlay live={live} snap={snap} p={p} />}
       {page === '' && <Cards {...props} />}
       {page === 'board' && <Board {...props} />}
       {page === 'share' && <Share {...props} />}
-      {page === 'manage' && snap.canScore && <Manage {...props} />}
+      {page === 'manage' && snap.canScore && <Manage {...props} add={route.query.has('add')} />}
       {page === 'review' && <Review {...props} />}
       {page === 'finish' && <Finish {...props} />}
       <nav className="tabs" aria-label="Event">

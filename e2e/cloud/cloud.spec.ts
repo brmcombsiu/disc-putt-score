@@ -165,3 +165,54 @@ test('opens again from the home screen, online or off', async ({ page, context }
     }
   }
 })
+
+test('people who join by QR code can be added as players', async ({ page, browser }) => {
+  await start(page, 'ladder', ['Ana', 'Ben'], 'league')
+  await expect(page.getByRole('button', { name: /^Live/ })).toBeVisible()
+  const id = eventId(page)
+  await page.goto(`./#/e/${id}/share`)
+  await page.getByText('Score', { exact: true }).click()
+  const code = await page.locator('.code').innerText()
+
+  // The scorer's code, with a name typed in.
+  const marcus = await (await browser.newContext()).newPage()
+  await marcus.goto(`./#/join?c=${code}`)
+  await expect(marcus.getByRole('button', { name: 'Enter your name to play' })).toBeDisabled()
+  await marcus.getByRole('textbox', { name: 'Your name' }).fill('Marcus')
+  await checkLayout(marcus, 'join')
+  await marcus.getByRole('button', { name: 'Join to score' }).click()
+  await expect(marcus.getByText('Asked to play as Marcus.')).toBeVisible()
+
+  // The watch link, which opens straight to the board.
+  const priya = await (await browser.newContext()).newPage()
+  await priya.goto(`./l/${id}`)
+  await priya.getByRole('button', { name: 'Ask to play' }).click()
+  await priya.getByLabel('Your name').fill('Priya')
+  await priya.locator('.sheet, dialog').getByRole('button', { name: 'Ask to play' }).click()
+  await expect(priya.getByText('Asked to play as Priya.')).toBeVisible()
+  // It waits for the scorer, even with the phone that asked gone.
+  await priya.context().close()
+
+  await page.getByRole('button', { name: /2 people want to play/ }).click()
+  await expect(page.getByRole('button', { name: 'Marcus' })).toHaveAttribute('aria-pressed', 'true')
+  await checkLayout(page, 'add players')
+  await page.getByRole('button', { name: 'Check in 2' }).click()
+  await expect(page.getByRole('heading', { name: 'Players 4' })).toBeVisible()
+  await expect(page.getByText(/asking/)).toHaveCount(0)
+  await marcus.getByRole('button', { name: 'Board' }).click()
+  await expect(marcus.locator('.standings')).toContainText('Marcus')
+  await expect(marcus.getByText('Asked to play')).toHaveCount(0)
+  await marcus.locator('.standings li', { hasText: 'Marcus' }).click()
+  await expect(marcus.getByRole('button', { name: 'This isn’t me' })).toBeVisible()
+  // On the scoring screen, where there's no banner, a message says so.
+  await page.goto(`./#/e/${id}`)
+  await page.locator('.card-row').first().click()
+  const zed = await (await browser.newContext()).newPage()
+  await zed.goto(`./#/join?c=${code}`)
+  await zed.getByRole('textbox', { name: 'Your name' }).fill('Zed')
+  await zed.getByRole('button', { name: 'Join to score' }).click()
+  await expect(page.getByText('Zed wants to play. Add them in Manage.')).toBeVisible()
+  // They're on this phone's roster next week too.
+  await page.goto('./#/new/ladder?as=league')
+  await expect(page.getByRole('button', { name: 'Priya' })).toBeVisible()
+})

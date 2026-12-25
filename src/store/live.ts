@@ -6,6 +6,7 @@ import { isLogEvent } from '../sync/guard'
 import { eraseText } from '../cloud/types'
 import { signEvent, signText, verifyEvent } from '../sync/signing'
 import type { SyncAdapter } from '../sync/adapter'
+import { isSame, type Ask } from '../sync/ask'
 import { SyncSession, type Replica, type SyncStatus } from '../sync/protocol'
 import { tabsAdapter } from '../sync/tabs'
 import { cloudAdapter } from '../sync/cloud'
@@ -21,6 +22,8 @@ export interface LiveSnapshot {
   /** Entries made here that no other device has confirmed. */
   pending: number
   sync: SyncStatus | null
+  /** Others who want to play and aren't in the event yet. */
+  asks: Ask[]
   saveError: string
 }
 
@@ -129,7 +132,21 @@ export class LiveEvent implements Replica {
     return versionVector(unsaved.size ? this.sorted.filter((e) => !unsaved.has(e)) : this.sorted)
   }
   pub = () => this.record.pub
-  identity = () => ({ name: getLibrary().settings.scorerName || (this.keys ? 'Scorer' : 'Viewer'), role: this.keys ? ('scorer' as const) : ('viewer' as const) })
+  identity = () => ({ name: getLibrary().settings.scorerName || (this.keys ? 'Scorer' : 'Viewer'), role: this.keys ? ('scorer' as const) : ('viewer' as const), ...(this.record.ask && !this.has(this.record.ask) ? { ask: this.record.ask } : {}) })
+  private has = (a: Ask) => [...(this.snap.projection?.folded.players.values() ?? [])].some((x) => isSame(a, x))
+
+  /** Asks the scorer to add this phone's owner as a player. Kept until it can be sent. */
+  askToPlay(ask: Ask): void {
+    this.record = { ...this.record, ask }
+    this.save([])
+    this.publish()
+    for (const s of this.sessions) s.hello()
+  }
+  ignoreAsks(ids: string[]): void {
+    this.record = { ...this.record, ignored: [...new Set([...(this.record.ignored ?? []), ...ids])].slice(-200) }
+    this.save([])
+    this.publish()
+  }
 
   acceptPub(pub: string): boolean {
     if (this.record.pub) return pub === this.record.pub
@@ -331,7 +348,11 @@ export class LiveEvent implements Replica {
       return sum + n
     }, 0)
     const same = this.snap?.events === this.sorted
-    return { record: this.record, events: this.sorted, projection: same ? this.snap.projection : project(this.sorted), canScore: !!this.keys, pending, sync: this.remote?.status ?? null, saveError }
+    const projection = same ? this.snap.projection : project(this.sorted)
+    const players = [...(projection?.folded.players.values() ?? [])]
+    const { ask, ignored } = this.record
+    const asks = (this.remote?.status.asks ?? []).filter((a) => a.id !== ask?.id && !ignored?.includes(a.id) && !players.some((x) => isSame(a, x)))
+    return { record: this.record, events: this.sorted, projection, asks, canScore: !!this.keys, pending, sync: this.remote?.status ?? null, saveError }
   }
 
   private publish(saveError = this.snap.saveError): void {
@@ -377,7 +398,7 @@ export function forgetOpenEvent(id?: string): void {
 }
 
 /** Joins by code. Details fill in when a phone that has them connects. */
-export async function joinEvent(role: 'S' | 'V', code: string): Promise<string> {
+export async function joinEvent(role: 'S' | 'V', code: string, ask?: Ask): Promise<string> {
   const keys = role === 'S' ? await deriveKeys(code) : null
   const id = keys ? viewerCode(keys.pub) : code
   const existing = await (await db()).get('events', id)
@@ -386,15 +407,16 @@ export async function joinEvent(role: 'S' | 'V', code: string): Promise<string> 
       const l = await current.live
       if (keys) await l.useScorerCode(code)
       if (!existing.live) await l.setLive(true)
+      if (ask) l.askToPlay(ask)
       return id
     }
-    const next: EventRecord = { ...existing, live: true, ...(keys ? { scorerCode: code, pub: toB64(keys.pub) } : {}) }
+    const next: EventRecord = { ...existing, live: true, ...(ask ? { ask } : {}), ...(keys ? { scorerCode: code, pub: toB64(keys.pub) } : {}) }
     await saveEntries([], next)
     noteEvent(next)
     return id
   }
   const record: EventRecord = {
-    id, pub: keys ? toB64(keys.pub) : '', ...(keys ? { scorerCode: code } : {}), name: 'Joining…', date: '', kind: 'casual', format: '', finalized: false, live: true, updatedAt: Date.now(), writers: [], delivered: {},
+    id, pub: keys ? toB64(keys.pub) : '', ...(keys ? { scorerCode: code } : {}), ...(ask ? { ask } : {}), name: 'Joining…', date: '', kind: 'casual', format: '', finalized: false, live: true, updatedAt: Date.now(), writers: [], delivered: {},
   }
   await saveEntries([], record)
   noteEvent(record)

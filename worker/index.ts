@@ -2,7 +2,7 @@ import type { FollowRequest, PlayerResult } from '../src/cloud/types'
 import { randomId, toB64 } from '../src/sync/codes'
 import { hash } from './account'
 import { account, directory, player, room, type Env } from './env'
-import { begin, clearPending, complete, cookie, enabledProviders } from './oauth'
+import { begin, clearPending, complete, cookie, enabledProviders, SignInError } from './oauth'
 import { isTarget } from './push'
 
 export { Account, Directory } from './account'
@@ -92,7 +92,7 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
         return back('ok=1', [setSession(`${id}.${secret}`, YEAR)])
       } catch (e) {
         console.warn('sign-in', c, e instanceof Error ? e.message : e)
-        return back('error=failed')
+        return back(`error=${e instanceof SignInError ? e.code : 'failed'}`)
       }
     }
   }

@@ -5,6 +5,7 @@ import { joinEvent } from '../store/live'
 import { parseCode, randomId } from '../sync/codes'
 import { backupFile, importFile, readFormat, readResults, shareFile, type ResultsCard } from '../sync/share'
 import { attempt, Choice, Field, Header, Icon, say, Toggle } from './components'
+import { askFor } from './Play'
 import { today } from './Create'
 import { describeRules } from './describe'
 import { showDate } from './Home'
@@ -12,7 +13,8 @@ import { useOfflineState } from './offline'
 import { go, type Route } from './router'
 
 export function Join({ route }: { route: Route }) {
-  const { settings } = useLibrary()
+  const { settings, claims } = useLibrary()
+  const [playing, setPlaying] = useState(true)
   const [code, setCode] = useState(route.query.get('c') ?? '')
   const [name, setName] = useState(settings.scorerName)
   const [busy, setBusy] = useState(false)
@@ -24,7 +26,7 @@ export function Join({ route }: { route: Route }) {
     setBusy(true)
     try {
       if (name.trim() !== settings.scorerName) await saveSettings({ scorerName: name.trim() })
-      go(`/e/${await joinEvent(parsed.role, parsed.code)}`, true)
+      go(`/e/${await joinEvent(parsed.role, parsed.code, playing ? askFor(name, claims) : undefined)}`, true)
     } catch (e) {
       say(e instanceof Error ? e.message : 'Couldn’t join.')
       setBusy(false)
@@ -36,8 +38,9 @@ export function Join({ route }: { route: Route }) {
       <form onSubmit={(e) => { e.preventDefault(); void submit() }}>
         <Field label="Event code" hint="Starts with S to score or V to watch. Or point your camera at the QR code."><input className="code-input" value={code} onChange={(e) => setCode(e.target.value)} placeholder="V-0000-0000-0000" autoCapitalize="characters" autoComplete="off" spellCheck={false} /></Field>
         <Field label="Your name" hint={parsed?.role === 'S' ? 'Shown next to the scores you enter.' : 'Shown to the scorer while you’re connected.'}><input value={name} maxLength={40} autoComplete="name" onChange={(e) => setName(e.target.value)} /></Field>
+        <Toggle label="I’m playing" hint="Sends your name to the scorer, who adds you to the event." checked={playing} onChange={setPlaying} />
         {code.trim().length > 14 && !parsed && <p className="alert" role="alert">That code isn’t complete. It has a letter and 12 more characters.</p>}
-        <button className="btn primary big" disabled={!parsed || busy}>{busy ? 'Joining…' : parsed?.role === 'S' ? 'Join to score' : 'Join to watch'}</button>
+        <button className="btn primary big" disabled={!parsed || busy || (playing && !name.trim())}>{busy ? 'Joining…' : parsed && playing && !name.trim() ? 'Enter your name to play' : parsed?.role === 'S' ? 'Join to score' : 'Join to watch'}</button>
       </form>
       {!CLOUD && <p className="hint">Joining connects your phone directly to the others in this event. A public service introduces them; it never sees the scores.</p>}
     </main>

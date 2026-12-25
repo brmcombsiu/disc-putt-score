@@ -26,6 +26,10 @@ export interface EventRecord {
   cloud?: number
   /** Came from the account; the scores still have to be fetched. */
   needsLog?: boolean
+  /** This phone's request to be added as a player. */
+  ask?: { id: string; name: string }
+  /** Requests the scorer on this phone chose to ignore. */
+  ignored?: string[]
 }
 
 /** A player on the roster or in an event who is the person using this phone. */

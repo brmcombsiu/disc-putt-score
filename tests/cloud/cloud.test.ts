@@ -66,6 +66,26 @@ describe('live sync through the server', () => {
     expect(v.all[0]).toMatchObject({ t: 'hello', pub: l.getSnapshot().record.pub })
     v.close()
   })
+  it('keeps requests to play until the scorer adds them', async () => {
+    const { l, code } = await scored('a', 'b')
+    expect(await l.whenBackedUp(5000)).toBe(true)
+    l.disconnect()
+    const v = await phone(code)
+    v.send({ ...hello, ask: { id: 'pmarcus', name: ' Marcus ' } })
+    v.send({ ...hello, ask: { id: 'pzed', name: 'Zed' } })
+    v.send({ ...hello, ask: { id: '<b>', name: 'Bad' } })
+    await until(() => v.all.some((m) => m.t === 'room'))
+    v.close()
+    await connect(l)
+    await until(() => l.getSnapshot().asks.length === 2)
+    expect(l.getSnapshot().asks).toEqual([{ id: 'pmarcus', name: 'Marcus' }, { id: 'pzed', name: 'Zed' }])
+    l.ignoreAsks(['pzed'])
+    // Matched by name too, for people already on the scorer's roster.
+    l.append([{ t: 'player', player: { ...player('old'), name: 'marcus' } }])
+    expect(l.getSnapshot().asks).toEqual([])
+    await until(() => l.getSnapshot().sync?.asks?.length === 1)
+    l.disconnect()
+  })
   it('passes new putts to everyone watching and says who is here', async () => {
     const { l, code } = await scored('a', 'b')
     const v = await phone(code)
@@ -297,9 +317,21 @@ describe('accounts', () => {
     const { to, pending } = await begin()
     const { to: other } = await begin()
     for (const res of [await finish(to, '', '333'), await finish(to, pending, '333', '', 'wrong'), await finish(other, pending, '333')]) {
-      expect(res.headers.get('location')).toContain('error=failed')
+      expect(res.headers.get('location')).toContain('error=session')
       expect(jar(res, '__Host-dps')).toBe('')
     }
+  })
+  it('says when the client secret is wrong, or the code is stale', async () => {
+    const where = async () => {
+      const { to, pending } = await begin()
+      const state = new URL(to).searchParams.get('state')
+      const stale = googleCode({ sub: '1', name: '', email: '' }, to.replace(/code_challenge=[^&]+/, 'code_challenge=x'))
+      const res = await fetch(`${cloud.url}/api/auth/callback/google?state=${state}&code=${stale}`, { redirect: 'manual', headers: { cookie: pending } })
+      return res.headers.get('location')
+    }
+    expect(await where()).toContain('error=expired')
+    cloud.state.secret = 'something-else'
+    try { expect(await where()).toContain('error=secret') } finally { cloud.state.secret = 'test-secret' }
   })
   it('rejects guesses, other sites and signed-out phones', async () => {
     const c = await signIn('444')
