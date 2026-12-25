@@ -55,7 +55,9 @@ const keysFor = (env: Env, id: string) => {
   const e = env as unknown as Record<string, string | undefined>
   const clientId = e[`${id.toUpperCase()}_CLIENT_ID`]?.trim()
   const secret = e[`${id.toUpperCase()}_CLIENT_SECRET`]?.trim()
-  return clientId && secret ? { clientId, secret } : null
+  // The client ID goes in a public address, so never send a secret pasted there by mistake.
+  if (id === 'google' && !clientId?.endsWith('.apps.googleusercontent.com')) return null
+  return clientId && secret && clientId !== secret ? { clientId, secret } : null
 }
 /** A provider appears in the app as soon as both of its settings exist. */
 export const enabledProviders = (env: Env) => Object.entries(PROVIDERS).filter(([id]) => keysFor(env, id)).map(([id, p]) => ({ id, name: p.name }))

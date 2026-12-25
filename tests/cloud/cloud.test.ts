@@ -321,6 +321,14 @@ describe('accounts', () => {
       expect(jar(res, '__Host-dps')).toBe('')
     }
   })
+  it('never puts a secret pasted into the client ID box in an address', async () => {
+    const mixed = await startCloud({ bindings: { GOOGLE_CLIENT_ID: 'GOCSPX-oops' } })
+    try {
+      expect(await (await fetch(`${mixed.url}/api/config`)).json()).toMatchObject({ providers: [] })
+      const res = await fetch(`${mixed.url}/api/auth/start/google`, { redirect: 'manual' })
+      expect(res.headers.get('location')).toBe(`${mixed.url}/#/account?error=unavailable`)
+    } finally { await mixed.mf.dispose() }
+  })
   it('says when the client secret is wrong, or the code is stale', async () => {
     const where = async () => {
       const { to, pending } = await begin()

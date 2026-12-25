@@ -21,7 +21,7 @@ export async function startCloud({ port = 0, bindings = {} } = {}) {
   const { outputFiles } = await build({ entryPoints: [join(root, 'worker/index.ts')], bundle: true, format: 'esm', target: 'es2023', write: false, external: ['cloudflare:workers'], conditions: ['workerd', 'worker', 'browser'] })
   const mf = new Miniflare(convertV4MiniflareOptions({
     port, host: '127.0.0.1', modules: true, script: outputFiles[0].text, compatibilityDate: '2026-12-01',
-    bindings: { GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret', ...bindings },
+    bindings: { GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'test-secret', ...bindings },
     durableObjects: Object.fromEntries([['ROOM', 'EventRoom'], ['ACCOUNT', 'Account'], ['DIRECTORY', 'Directory'], ['PLAYER', 'PlayerIndex']].map(([k, className]) => [k, { className, useSQLite: true }])),
     serviceBindings: {
       ASSETS: async (req) => {
