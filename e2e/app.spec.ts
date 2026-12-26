@@ -73,8 +73,8 @@ test('league night: season, cards, withdrawal, custom rules saved', async ({ pag
   await page.getByLabel('Add a player by name').fill('A, B, C, D, E')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByRole('button', { name: 'Change rules' }).click()
-  await expect(page.getByRole('heading', { name: 'Rules', exact: true })).toBeVisible()
-  await page.getByLabel('Name').first().fill('Club ladder')
+  // Exact, or it can match "Event name" on the screen being left.
+  await page.getByLabel('Name', { exact: true }).first().fill('Club ladder')
   await page.getByText('Foot faults').click()
   await page.getByLabel('A foot fault').selectOption('zero-unit')
   await page.getByRole('button', { name: 'Use these rules' }).click()
@@ -111,7 +111,10 @@ test('bracket tournament runs to a champion', async ({ page }) => {
   await page.getByRole('button', { name: / won$/ }).first().click()
   await page.locator('.match.ready').click()
   await page.getByRole('button', { name: 'Score this match' }).click()
-  for (let i = 0; i < 40 && (await page.getByRole('button', { name: 'Sweep', exact: true }).isVisible()); i++) {
+  // isVisible() doesn't wait, so let the scorecard open first.
+  const sweep = page.getByRole('button', { name: 'Sweep', exact: true })
+  await expect(sweep).toBeVisible()
+  for (let i = 0; i < 40 && (await sweep.isVisible()); i++) {
     const first = (await page.locator('.players li').first().getAttribute('class'))?.includes('current')
     if (first) await tap(page, 'Sweep')
     else await tap(page, 'Miss', 4)
@@ -196,8 +199,8 @@ test('shared rules can be saved, then deleted', async ({ page }) => {
   await page.goto('./#/new/ladder?as=league')
   await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: undefined }); Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => { document.title = t } } }) })
   await page.getByRole('button', { name: 'Change rules' }).click()
-  await expect(page.getByRole('heading', { name: 'Rules', exact: true })).toBeVisible()
-  await page.getByLabel('Name').first().fill('Barn rules')
+  // Exact, or it can match "Event name" on the screen being left.
+  await page.getByLabel('Name', { exact: true }).first().fill('Barn rules')
   await page.getByRole('button', { name: 'Use these rules' }).click()
   await page.getByRole('button', { name: 'Share rules' }).click()
   await expect(page).toHaveTitle(/#\/format\//)
