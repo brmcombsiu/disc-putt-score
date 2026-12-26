@@ -50,7 +50,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npx playwright install --with-deps chromium
       - run: npm run ${{ matrix.build }}
       - run: npm run ${{ matrix.test }}
 
