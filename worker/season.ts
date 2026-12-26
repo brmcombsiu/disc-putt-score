@@ -7,6 +7,7 @@ import { isSeason } from '../src/sync/guard'
 import { room, type Env } from './env'
 
 const MAX_NIGHTS = 104
+const MAX_REMOVED = 1000
 const FRESH_MS = 10_000
 const CLOCK_MS = 600_000
 const isCodes = (x: unknown): x is string[] => Array.isArray(x) && x.length <= 200 && x.every((c) => typeof c === 'string' && /^[0-9A-HJKMNP-TV-Z]{12}$/.test(c))
@@ -30,8 +31,12 @@ export class SeasonBook extends DurableObject<Env> {
     } catch {
       return false
     }
+    // Deleted for good: a late update from another phone can't bring it back.
+    if (this.kv.get('gone')) return !!gone
     this.cache = null
     if (gone) {
+      this.kv.put('gone', true)
+      this.kv.delete('removed')
       this.kv.delete('season')
       this.kv.delete('nights')
       return true
@@ -41,8 +46,11 @@ export class SeasonBook extends DurableObject<Env> {
       this.kv.put('at', at)
       this.kv.put('season', season as SeasonConfig)
     }
+    // Removals are remembered, since another phone may still send a night this one took out.
+    const removed = [...new Set([...(this.kv.get<string[]>('removed') ?? []), ...remove])].slice(-MAX_REMOVED)
+    this.kv.put('removed', removed)
     const nights = new Set([...(this.kv.get<string[]>('nights') ?? []), ...add])
-    for (const id of remove) nights.delete(id)
+    for (const id of removed) nights.delete(id)
     this.kv.put('nights', [...nights].slice(-MAX_NIGHTS))
     return true
   }

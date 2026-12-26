@@ -11,7 +11,7 @@ import { getLibrary, loadLibrary } from '../../src/store/library'
 import { LiveEvent } from '../../src/store/live'
 import { cloudAdapter } from '../../src/sync/cloud'
 import { deriveKeys, newScorerCode, toB64, viewerCode } from '../../src/sync/codes'
-import { signEvent, signText } from '../../src/sync/signing'
+import { phoneKeys, signEvent, signText } from '../../src/sync/signing'
 import { player } from '../helpers'
 
 let cloud: Awaited<ReturnType<typeof startCloud>>
@@ -404,6 +404,19 @@ describe('players scoring their own card', () => {
     l.append([{ t: 'grant', pub: ask.pub, playerId: 'a', off: true }])
     await until(() => a.getSnapshot().me === null)
     expect(() => putt(a)).toThrow(/only watch/)
+    // Even with a hacked app that backdates its entries and sends its old permission along.
+    const { phoneKey } = a.getSnapshot().record
+    const permission = l.getSnapshot().events.find((e) => e.body.t === 'grant')
+    if (!phoneKey || !permission) throw new Error('nothing to forge with')
+    const forged = signEvent({ id: 'hack-1', eventId: code, writer: 'hack', seq: 1, lamport: permission.lamport + 1, at: 0, by: 'a', key: ask.pub, body: { t: 'attempt', cardId: 'c1', playerId: 'a', round: 0, unitId: 's1', attempt: 4, outcome: 'make' } }, phoneKeys(phoneKey))
+    const raw = await phone(code)
+    raw.send({ ...hello, pub: l.getSnapshot().record.pub })
+    raw.send({ t: 'events', events: [permission, forged] })
+    raw.send(hello)
+    await until(() => raw.all.filter((m) => m.t === 'synced').length === 2)
+    expect(JSON.stringify(raw.all)).not.toContain('hack-1')
+    expect(made(l)).toBe(2)
+    raw.close()
     a.disconnect(); l.disconnect()
   })
 })
@@ -442,7 +455,12 @@ describe('a season’s public page', () => {
     expect(await (await fetch(`${cloud.url}/s/${code}`)).text()).toContain('<title>Winter league</title>')
     await setSeason(secret, { remove: [night] })
     expect((await read(code))?.nights).toEqual([])
+    // Another phone's update, signed before it heard about the removal, arrives late.
+    expect((await setSeason(secret, { at: Date.now() - 5000, add: [night] })).status).toBe(200)
+    expect((await read(code))?.nights).toEqual([])
     await setSeason(secret, { gone: true })
+    expect(await read(code)).toBeNull()
+    expect((await setSeason(secret, { add: [night] })).status).toBe(403)
     expect(await read(code)).toBeNull()
   })
 })

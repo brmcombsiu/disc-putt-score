@@ -135,8 +135,12 @@ export class EventRoom extends DurableObject<Env> {
     if (!this.pub) return
     let room = MAX_ENTRIES - Object.values(this.vv).reduce((a, b) => a + b, 0)
     const fresh: LogEvent[] = []
+    // A phone that was shut out stays out here, whatever clock its entries claim or old permission it sends along.
+    const known = this.grants()
+    const allowed = allowedNow(known)
+    const out = new Set(grantedIn(known).filter((k) => !allowed.has(k)))
     shaped.forEach((x, i) => {
-      if (!ok[i] || room <= 0 || x.seq <= (this.vv[x.writer] ?? 0)) return
+      if (!ok[i] || (x.key && out.has(x.key)) || room <= 0 || x.seq <= (this.vv[x.writer] ?? 0)) return
       const { id, eventId, writer, seq, lamport, at, by, body, key: signer, sig } = x
       const e: LogEvent = { id, eventId, writer, seq, lamport, at, by, body, ...(signer ? { key: signer } : {}), ...(sig ? { sig } : {}) }
       if (this.sql.exec('INSERT INTO log (writer, seq, json) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING seq', writer, seq, JSON.stringify(e)).toArray().length) {
