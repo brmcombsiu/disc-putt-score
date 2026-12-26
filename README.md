@@ -16,7 +16,7 @@ Fits the free plan. Nothing to create by hand: the first deploy makes the storag
 
 1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages**, choose **Create application**, then pick this GitHub repository.
 2. Name the project `disc-putt-score` (it must match `name` in `wrangler.jsonc`). Leave the build command empty and the deploy command as `npx wrangler deploy`.
-3. Deploy. The app appears at `https://disc-putt-score.<your-subdomain>.workers.dev`. Every push to `main` deploys again.
+3. Deploy. The app appears at `https://disc-putt-score.<your-subdomain>.workers.dev`. Every push to `main` deploys again, even if the tests on GitHub fail: Cloudflare does not wait for them. Only a build that fails is held back.
 
 ### Turn on Google sign-in
 
