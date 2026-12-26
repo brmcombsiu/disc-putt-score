@@ -47,7 +47,7 @@ export class SeasonBook extends DurableObject<Env> {
     return true
   }
 
-  name(): string | null {
+  title(): string | null {
     return this.kv.get<SeasonConfig>('season')?.name ?? null
   }
 

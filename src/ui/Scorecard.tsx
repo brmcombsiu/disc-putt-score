@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { isFieldContest, maxAttempts, sideName, slotKey, type CardResult, type Cell, type Outcome, type Projection } from '../engine'
 import type { LiveEvent } from '../store/live'
 import { Choice, Field, say, Sheet, Toggle } from './components'
+import { roundName } from './describe'
 
 export interface CellPick { cardId: string; sideId: string; cell: Cell }
 
@@ -18,24 +19,30 @@ export function Scorecard({ p, result, onPick }: { p: Projection; result: CardRe
     if (p.config.contest.kind === 'race') return `Inning ${i + 1}`
     return p.config.structure.rounds > 1 && !party ? `R${c.round + 1} ${c.label}` : c.label
   }
+  // Named rounds get a heading each; the rest keep "R1" on every line.
+  const named = !!p.config.structure.roundNames?.some(Boolean) && isFieldContest(p.config.contest)
+  const roundAt = (i: number | undefined) => (i === undefined ? undefined : result.lines.flatMap((l) => l.cells).find((x) => x.step === i)?.round)
   if (!used.length) return <p className="empty">No putts yet.</p>
   return (
     <div className="scroll-x">
       <table className="scorecard">
         <thead><tr><td />{result.lines.map((l) => <th key={l.sideId} scope="col">{sideName(p.folded, p.sides.get(l.sideId))}</th>)}</tr></thead>
         <tbody>
-          {used.map((i) => (
-            <tr key={i}>
-              <th scope="row">{label(i)}</th>
+          {used.map((i, at) => (
+            <Fragment key={i}>
+            {named && roundAt(i) !== roundAt(used[at - 1]) && <tr className="round"><th scope="colgroup" colSpan={result.lines.length + 1}>{roundName(p.config, roundAt(i) ?? 0)}</th></tr>}
+            <tr>
+              <th scope="row">{named ? label(i).replace(/^R\d+ /, '') : label(i)}</th>
               {result.lines.map((l) => {
                 const c = l.cells.find((x) => x.step === i)
                 const conflict = !!c && p.folded.conflicts.some((k) => k.slot.round === c.round && k.slot.unitId === c.unitId && p.sides.get(l.sideId)?.playerIds.includes(k.slot.playerId))
                 return <td key={l.sideId} className={conflict ? 'conflict' : ''}>{c?.thrown ? (onPick ? <button onClick={() => onPick({ cardId: result.cardId, sideId: l.sideId, cell: c })} aria-label={`Correct ${label(i)}, ${c.text}`}>{c.text}</button> : c.text) : <span className="dim">·</span>}</td>
               })}
             </tr>
+            </Fragment>
           ))}
         </tbody>
-        <tfoot><tr><th scope="row">{isFieldContest(p.config.contest) ? 'Total' : 'Now'}</th>{result.lines.map((l) => <td key={l.sideId}><strong>{l.display}</strong></td>)}</tr></tfoot>
+        <tfoot>{result.lines.some((l) => l.extra) && <tr><th scope="row">Extra</th>{result.lines.map((l) => <td key={l.sideId}>{l.extra ? `${l.extra > 0 ? '+' : ''}${l.extra}` : <span className="dim">·</span>}</td>)}</tr>}<tr><th scope="row">{isFieldContest(p.config.contest) ? 'Total' : 'Now'}</th>{result.lines.map((l) => <td key={l.sideId}><strong>{l.display}</strong></td>)}</tr></tfoot>
       </table>
     </div>
   )
@@ -60,7 +67,7 @@ export function CorrectSheet({ live, p, pick, onClose }: { live: LiveEvent; p: P
   const changed = slots.filter((s) => { const e = edits[s.key]; return e && (e.outcome !== s.now.outcome || e.fault !== s.now.fault) })
   const options: [Outcome, string][] = [['make', 'Make'], ['miss', 'Miss'], ...(config.outcomes.metalEnabled ? [['metal', 'Metal'] as [Outcome, string]] : [])]
   return (
-    <Sheet title={`Correct ${pick.cell.label}`} onClose={onClose}>
+    <Sheet title={`Correct ${config.structure.rounds > 1 && config.structure.roundNames?.some(Boolean) ? `${roundName(config, pick.cell.round)}, ` : ''}${pick.cell.label}`} onClose={onClose}>
       {slots.map((s) => {
         const e = edits[s.key] ?? { outcome: s.now.outcome, fault: s.now.fault }
         const set = (x: Partial<Edit>) => setEdits((m) => ({ ...m, [s.key]: { ...e, ...x } }))

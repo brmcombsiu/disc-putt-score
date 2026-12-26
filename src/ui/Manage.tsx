@@ -1,18 +1,19 @@
 import { useState } from 'react'
 import { isBracketable, isFieldContest, sideName, type Card, type EventBody, type Player } from '../engine'
 import { CLOUD } from '../config/site'
-import { removeEvent, savePlayers, useLibrary } from '../store/library'
+import { removeEvent, useLibrary } from '../store/library'
 import { forgetOpenEvent } from '../store/live'
 import { randomId } from '../sync/codes'
-import { newPlayer, PlayerPicker, toPlayer } from './Create'
-import type { RosterPlayer } from '../store/db'
+import { checkIn, DealSheet, fromAsk, ScoreAsks } from './CheckIn'
+import { PlayerPicker } from './Create'
 import { isSame, type Ask } from '../sync/ask'
 import { attempt, Choice, Field, NumberField, say, Sheet, Stepper, Toggle } from './components'
 import type { EventProps } from './Event'
 import { go } from './router'
-import { canSpread } from './setup'
+import { canAdjust, PointsSheet } from './Points'
+import { bestCard, canSpread, untouched, type Where } from './setup'
 
-type Open = { kind: 'add' } | { kind: 'player'; id: string } | { kind: 'card'; id: string | null } | { kind: 'bracket' } | { kind: 'delete' } | { kind: 'note' } | null
+type Open = { kind: 'add' } | { kind: 'player'; id: string } | { kind: 'card'; id: string | null } | { kind: 'bracket' } | { kind: 'delete' } | { kind: 'note' } | { kind: 'deal' } | null
 
 export function Manage({ live, snap, p, base, add }: EventProps & { add?: boolean }) {
   const [open, setOpen] = useState<Open>(add && !p.folded.finalized ? { kind: 'add' } : null)
@@ -29,6 +30,7 @@ export function Manage({ live, snap, p, base, add }: EventProps & { add?: boolea
         {isBracketable(config.contest) && !locked && <button className="format-row" onClick={() => setOpen({ kind: 'bracket' })}><span className="grow"><strong>Bracket</strong><span>{p.bracket ? 'Running. Tap to restart or remove it.' : 'Seed one from the standings or pools.'}</span></span></button>}
       </div>
 
+      <ScoreAsks live={live} snap={snap} p={p} />
       <section aria-labelledby="m-players">
         <h2 id="m-players">Players <span className="count">{folded.players.size}</span></h2>
         <div className="list">{[...folded.players.values()].map((x) => <button key={x.id} className="format-row slim" disabled={locked} onClick={() => setOpen({ kind: 'player', id: x.id })}><span className="grow"><strong>{x.name}</strong></span><span className="hint">{x.status === 'withdrawn' ? 'Withdrawn' : [x.division, x.handicap ? `hcp ${x.handicap}` : ''].filter(Boolean).join(', ')}</span></button>)}</div>
@@ -39,13 +41,14 @@ export function Manage({ live, snap, p, base, add }: EventProps & { add?: boolea
         <h2 id="m-cards">{isBracketable(config.contest) ? 'Matches' : 'Cards'} <span className="count">{p.cards.length}</span></h2>
         {p.unassigned.length > 0 && !p.bracket && <p className="note">Not on a card: {p.unassigned.map(name).join(', ')}</p>}
         <div className="list">{p.cards.map((c) => <button key={c.id} className="format-row slim" disabled={locked} onClick={() => setOpen({ kind: 'card', id: c.id })}><span className="grow"><strong>{c.label}</strong><span>{c.sideIds.map(name).join(', ') || 'Empty'}</span></span></button>)}</div>
-        {!locked && <button className="btn" onClick={() => setOpen({ kind: 'card', id: null })}>{isBracketable(config.contest) ? 'New match' : 'New card'}</button>}
+        {!locked && <div className="actions"><button className="btn" onClick={() => setOpen({ kind: 'card', id: null })}>{isBracketable(config.contest) ? 'New match' : 'New card'}</button>{untouched(p) && folded.players.size > 0 && <button className="btn" onClick={() => setOpen({ kind: 'deal' })}>{p.cards.length || p.bracket ? 'Deal again' : 'Deal cards'}</button>}</div>}
       </section>
       <div className="actions">{!locked && <button className="btn" onClick={() => setOpen({ kind: 'note' })}>Add a note</button>}<button className="btn quiet danger" onClick={() => setOpen({ kind: 'delete' })}>Delete from this phone</button></div>
 
       {open?.kind === 'add' && <AddSheet live={live} p={p} asks={snap.asks} onClose={close} />}
-      {open?.kind === 'player' && <PlayerSheet live={live} player={folded.players.get(open.id)} onClose={close} />}
+      {open?.kind === 'player' && <PlayerSheet live={live} snap={snap} p={p} player={folded.players.get(open.id)} onClose={close} />}
       {open?.kind === 'card' && <CardSheet key={open.id ?? 'new'} live={live} p={p} card={p.cards.find((c) => c.id === open.id)} onClose={close} />}
+      {open?.kind === 'deal' && <DealSheet live={live} p={p} onClose={close} />}
       {open?.kind === 'bracket' && <BracketSheet live={live} p={p} base={base} onClose={close} />}
       {open?.kind === 'note' && <NoteSheet onClose={close} onSave={(text) => { live.append([{ t: 'note', text }]); close(); say('Added to the history.') }} />}
       {open?.kind === 'delete' && (
@@ -70,37 +73,19 @@ function AddSheet({ live, p, asks, onClose }: SheetProps & { asks: Ask[] }) {
   const { roster } = useLibrary()
   const [picked, setPicked] = useState<string[]>([])
   const [skipped, setSkipped] = useState<string[]>([])
-  // Someone already on the roster keeps their entry, so their season carries on.
-  const joining = asks.filter((a) => !skipped.includes(a.id)).map((a): RosterPlayer => roster.find((r) => r.id === a.id) ?? roster.find((r) => isSame(a, r)) ?? { ...newPlayer(a.name), id: a.id })
-  const chosen = [...new Map([...joining, ...picked.flatMap((id) => roster.find((r) => r.id === id) ?? [])].filter((r) => !p.folded.players.has(r.id)).map((r) => [r.id, r])).values()]
+  const field = isFieldContest(p.config.contest)
+  const open = field ? p.cards.filter((c) => !c.closed) : []
+  const [where, setWhere] = useState<Where>(open.length ? 'auto' : 'later')
+  const [ownCard, setOwnCard] = useState(true)
+  const asking = asks.filter((a) => !skipped.includes(a.id)).map((ask) => ({ ask, player: fromAsk(ask) }))
+  const chosen = [...new Map([...asking.map((x) => x.player), ...picked.flatMap((id) => roster.find((r) => r.id === id) ?? [])].filter((r) => !p.folded.players.has(r.id)).map((r) => [r.id, r])).values()]
   const { size } = p.config.sides
+  const auto = bestCard(p, open)
+  const cardHint = (c: Card) => `${c.label}, ${c.sideIds.length} on it${p.results.get(c.id)?.done ? ', done' : p.results.get(c.id)?.started ? ', started' : ''}`
   const save = () => {
-    const players = chosen.map(toPlayer)
-    const fresh = joining.filter((j) => !roster.some((r) => r.id === j.id && !r.archived))
-    if (fresh.length) savePlayers(fresh.map(({ archived: _was, ...r }) => r)).catch(() => say('Couldn’t save the roster.'))
-    const bodies: EventBody[] = players.map((player) => ({ t: 'player', player }))
-    const sideIds: string[] = []
-    if (size === 1) sideIds.push(...players.map((x) => x.id))
-    else for (let i = 0; i < players.length; i += size) {
-      const team = players.slice(i, i + size)
-      const id = randomId(8)
-      sideIds.push(id)
-      bodies.push({ t: 'side', side: { id, playerIds: team.map((x) => x.id), name: team.map((x) => x.name).join(' & ') } })
-    }
-    // Whole-field formats can absorb people anywhere; put them on the emptiest cards.
-    if (isFieldContest(p.config.contest)) {
-      const cards = p.cards.filter((c) => !c.closed).map((c) => ({ ...c, sideIds: [...c.sideIds] }))
-      const touched = new Set<Card>()
-      for (const id of sideIds) {
-        const c = cards.reduce<Card | undefined>((a, b) => (!a || b.sideIds.length < a.sideIds.length ? b : a), undefined)
-        if (!c) break
-        c.sideIds.push(id)
-        touched.add(c)
-      }
-      bodies.push(...[...touched].map((card): EventBody => ({ t: 'card', card })))
-    }
-    live.append(bodies)
-    say(isFieldContest(p.config.contest) && p.cards.length ? 'Checked in and added to the smallest card.' : 'Checked in. Add them to a card next.')
+    checkIn(live, p, chosen, where, asking.map((x) => ({ ask: x.ask, playerId: x.player.id })), ownCard)
+    const on = where === 'auto' ? (chosen.length > size ? 'the emptiest cards' : auto?.label) : where === 'new' ? 'a new card' : open.find((c) => c.id === where)?.label
+    say(on ? `Checked in and added to ${on}.` : p.cards.length ? 'Checked in. Add them to a card next.' : 'Checked in.')
     onClose()
   }
   return <Sheet title="Add players" onClose={onClose}>
@@ -111,17 +96,32 @@ function AddSheet({ live, p, asks, onClose }: SheetProps & { asks: Ask[] }) {
         {skipped.length > 0 && <button className="btn small quiet" onClick={() => { live.ignoreAsks(skipped); setSkipped([]) }}>Ignore {skipped.length === 1 ? 'the one' : `the ${skipped.length}`} not picked</button>}
       </section>
     )}
-    <PlayerPicker picked={picked} onChange={setPicked} exclude={[...p.folded.players.keys()]} />{size > 1 && <p className="hint">Picked in order, {size} to a team.</p>}<button className="btn primary big" disabled={!chosen.length} onClick={save}>Check in {chosen.length || ''}</button></Sheet>
+    <PlayerPicker picked={picked} onChange={setPicked} exclude={[...p.folded.players.keys()]} />{size > 1 && <p className="hint">Picked in order, {size} to a team.</p>}
+    {open.length > 0 && <Field label="Card" hint={where === 'auto' ? 'Cards that haven’t started and have room come first.' : ''}><select value={where} onChange={(e) => setWhere(e.target.value)}><option value="auto">Choose for me{auto && chosen.length <= size ? ` (${auto.label})` : ''}</option>{open.map((c) => <option key={c.id} value={c.id}>{cardHint(c)}</option>)}<option value="new">New card</option><option value="later">Decide later</option></select></Field>}
+    {asking.some((x) => x.ask.pub) && <Toggle label="Let them score their own card" hint="From their own phone. They can’t change other cards or the event." checked={ownCard} onChange={setOwnCard} />}
+    <button className="btn primary big" disabled={!chosen.length} onClick={save}>Check in {chosen.length || ''}</button></Sheet>
 }
 
-function PlayerSheet({ live, player, onClose }: { live: EventProps['live']; player: Player | undefined; onClose: () => void }) {
+function PlayerSheet({ live, snap, p, player, onClose }: SheetProps & Pick<EventProps, 'snap'> & { player: Player | undefined }) {
   const [x, setX] = useState(player)
+  const [points, setPoints] = useState(false)
   if (!x || !player) return null
+  if (points) return <PointsSheet live={live} p={p} playerIds={[player.id]} onClose={onClose} />
+  const phones = [...p.folded.grants].filter(([, id]) => id === player.id).map(([pub]) => pub)
+  // A phone turned down earlier can still be let in here.
+  const waiting = (snap.sync?.asks ?? []).flatMap((a) => (a.pub && isSame(a, player) && !p.folded.grants.has(a.pub) ? [a.pub] : []))
   return (
     <Sheet title={player.name} onClose={onClose}>
       <Field label="Name"><input value={x.name} maxLength={40} onChange={(e) => setX({ ...x, name: e.target.value })} /></Field>
       <div className="grid"><NumberField label="Handicap" value={x.handicap} onChange={(handicap) => setX({ ...x, handicap })} /><Field label="Division"><input value={x.division ?? ''} maxLength={30} onChange={(e) => setX({ ...x, division: e.target.value })} /></Field></div>
       <Toggle label="Still playing" hint="Turn off to withdraw them. Their scores stay." checked={x.status === 'active'} onChange={(on) => setX({ ...x, status: on ? 'active' : 'withdrawn' })} />
+      {(phones.length > 0 || waiting.length > 0 || canAdjust(p)) && (
+        <div className="actions">
+          {canAdjust(p) && <button className="btn" onClick={() => setPoints(true)}>Extra points or penalty</button>}
+          {phones.length > 0 && <button className="btn quiet" onClick={() => { live.append(phones.map((pub): EventBody => ({ t: 'grant', pub, playerId: player.id, off: true }))); live.ignoreAsks(phones); say(`${player.name}’s phone can only watch now.`); onClose() }}>Stop their phone scoring</button>}
+          {!phones.length && waiting.length > 0 && <button className="btn" onClick={() => { live.append(waiting.map((pub): EventBody => ({ t: 'grant', pub, playerId: player.id }))); say(`${player.name} can score their own card.`); onClose() }}>Let their phone score their card</button>}
+        </div>
+      )}
       <button className="btn primary big" disabled={!x.name.trim() || !Number.isFinite(x.handicap)} onClick={() => { const { division, ...rest } = x; live.append([{ t: 'player', player: { ...rest, name: x.name.trim(), ...(division?.trim() ? { division: division.trim() } : {}) } }]); onClose() }}>Save</button>
     </Sheet>
   )

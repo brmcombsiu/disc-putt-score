@@ -5,7 +5,7 @@ import { compareEvents, isFieldContest, playerStats, project, sideDivision, side
 import { fromB64, viewerCode } from '../src/sync/codes'
 import { isLogEvent } from '../src/sync/guard'
 import { isSame, readAsk, type Ask } from '../src/sync/ask'
-import { checkEntries, grantedIn } from '../src/sync/signing'
+import { allowedNow, checkEntries, grantedIn } from '../src/sync/signing'
 import { directory, player, type Env } from './env'
 import { sendPush, type Vapid } from './push'
 
@@ -106,7 +106,7 @@ export class EventRoom extends DurableObject<Env> {
     const ask = this.pub ? readAsk(m.ask) : null
     const asks = this.kv.get<Ask[]>('asks') ?? []
     // Kept, so the scorer sees it even if both phones are never on at once.
-    if (ask && !(ask.pub && grantedIn(this.grants()).includes(ask.pub)) && !asks.some((a) => same(a, ask))) this.kv.put('asks', [...asks.filter((a) => a.id !== ask.id), ask].slice(-MAX_ASKS))
+    if (ask && !(ask.pub && allowedNow(this.grants()).has(ask.pub)) && !asks.some((a) => same(a, ask))) this.kv.put('asks', [...asks.filter((a) => a.id !== ask.id), ask].slice(-MAX_ASKS))
     this.send(ws, { t: 'synced' })
     this.announce()
   }
@@ -191,9 +191,9 @@ export class EventRoom extends DurableObject<Env> {
     const added = fresh.flatMap((e) => (e.body.t === 'player' ? [e.body.player] : []))
     const players = [...new Set(added.map((x) => x.id))]
     const asks = this.kv.get<Ask[]>('asks') ?? []
-    const granted = new Set(grantedIn(fresh))
+    const allowed = allowedNow(this.grants())
     // A phone that also wants to score stays listed until it's let in.
-    const left = asks.filter((a) => (a.pub ? !granted.has(a.pub) : !added.some((x) => isSame(a, x))))
+    const left = asks.filter((a) => (a.pub ? !allowed.has(a.pub) : !added.some((x) => isSame(a, x))))
     if (left.length < asks.length) { this.kv.put('asks', left); this.announce() }
     if (players.length) this.ctx.waitUntil(this.watch(players, true))
     // Finishes go through an alarm, which survives restarts and retries.

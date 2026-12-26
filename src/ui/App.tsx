@@ -5,7 +5,7 @@ import { Header, Toaster } from './components'
 import { Create } from './Create'
 import { EventPage } from './Event'
 import { Home } from './Home'
-import { Events, Players, SeasonPage } from './League'
+import { Events, Players, PublicSeason, SeasonPage } from './League'
 import { FormatPage, Join, Live, ResultsPage, Settings } from './Misc'
 import { go, useRoute, type Route } from './router'
 import { You } from './You'
@@ -21,6 +21,7 @@ function Page({ route }: { route: Route }) {
     case 'players': return <Players />
     case 'events': return <Events />
     case 'season': return <SeasonPage route={route} />
+    case 'standings': return <PublicSeason key={route.path} route={route} />
     case 'settings': return <Settings />
     case 'r': return <ResultsPage key={route.path} data={route.parts[1] ?? ''} />
     case 'format': return <FormatPage key={route.path} data={route.parts[1] ?? ''} />

@@ -21,6 +21,7 @@ export async function api<T>(path: string, body?: unknown, method = body === und
     throw new Error('No connection. Try again when you have signal.')
   }
   if (res.status === 401) throw new SignedOut('You’ve been signed out. Sign in again.')
+  if (res.status === 404) throw new Error('Nothing here. Check the link with whoever sent it.')
   if (res.status === 429) throw new Error('Too many tries. Wait a minute, then try again.')
   if (!res.ok) throw new Error('The server couldn’t do that. Try again.')
   return (await res.json()) as T

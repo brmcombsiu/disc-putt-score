@@ -2,7 +2,7 @@ import { createECDH, randomBytes } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ece from 'http_ece'
 import { googleCode, startCloud } from '../../e2e/cloud.mjs'
-import { eraseText, type Item, type PlayerResult, type SyncReply } from '../../src/cloud/types'
+import { eraseText, seasonText, type Item, type PlayerResult, type SeasonChange, type SeasonPageData, type SyncReply } from '../../src/cloud/types'
 import type { EventBody, EventMeta, Outcome } from '../../src/engine'
 import { findPreset } from '../../src/presets'
 import { backUpEvents, needsBackup } from '../../src/store/backup'
@@ -366,5 +366,83 @@ describe('accounts', () => {
     const again = await signIn('888')
     expect((await me(again))?.id).not.toBe(before)
     expect((await sync(again, 0, [])).items).toEqual([])
+  })
+})
+
+describe('players scoring their own card', () => {
+  const ownPhone = async (code: string, id: string) => {
+    // Shares this test's storage, so it gets its own record without the scorer's key.
+    const record = { id: code, pub: '', name: '', date: '', kind: 'casual' as const, format: '', finalized: false, live: true, updatedAt: 0, writers: [], delivered: {} }
+    const l = await LiveEvent.open(record)
+    l.askToPlay({ id, name: id })
+    await connect(l)
+    return l
+  }
+  it('works from their phone once the scorer allows it, and stops when it’s turned off', async () => {
+    const { l, code } = await scored('a', 'b')
+    l.append([{ t: 'player', player: player('c') }, { t: 'card', card: { id: 'c2', label: 'Card 2', sideIds: ['c'], startUnit: 0 } }])
+    await l.whenBackedUp(5000)
+    const a = await ownPhone(code, 'a')
+    await until(() => l.getSnapshot().scoreAsks.length === 1)
+    expect(l.getSnapshot().asks).toEqual([])
+    expect(() => putt(a)).toThrow(/only watch/)
+    const [ask] = l.getSnapshot().scoreAsks
+    if (!ask) throw new Error('no ask')
+    l.append([{ t: 'grant', pub: ask.pub, playerId: ask.playerId }])
+    await until(() => a.getSnapshot().me === 'a')
+    expect([...a.getSnapshot().myCards]).toEqual(['c1'])
+    putt(a)
+    await until(() => made(l) === 1)
+    expect(l.getSnapshot().scoreAsks).toEqual([])
+    // The server refuses anything else this key signs.
+    a.append([{ t: 'finalized' }])
+    a.append([{ t: 'attempt', cardId: 'c2', playerId: 'c', round: 0, unitId: 's1', attempt: 0, outcome: 'make' }])
+    putt(a)
+    await until(() => made(l) === 2)
+    expect(l.getSnapshot().projection?.folded.finalized).toBe(false)
+    expect(l.getSnapshot().projection?.folded.attempts.size).toBe(2)
+    l.append([{ t: 'grant', pub: ask.pub, playerId: 'a', off: true }])
+    await until(() => a.getSnapshot().me === null)
+    expect(() => putt(a)).toThrow(/only watch/)
+    a.disconnect(); l.disconnect()
+  })
+})
+
+describe('a season’s public page', () => {
+  const season = { id: 'season1', name: 'Winter', points: [10, 6], participation: 1, bestOf: 0 }
+  const setSeason = async (secret: string, change: Partial<SeasonChange>, as = secret) => {
+    const keys = await deriveKeys(as)
+    const code = viewerCode((await deriveKeys(secret)).pub)
+    const c: SeasonChange = { at: Date.now(), season, add: [], remove: [], ...change }
+    return { code, status: (await post(`season/${code}`, { pub: toB64(keys.pub), change: c, sig: signText(seasonText(code, c), keys) })).status }
+  }
+  const read = async (code: string) => { const r = await fetch(`${cloud.url}/api/season/${code}`); return r.status === 200 ? ((await r.json()) as SeasonPageData) : null }
+  it('shows final nights to anyone, and only the organizer can change it', async () => {
+    const { l, code: night } = await scored('a', 'b')
+    putt(l)
+    await l.whenBackedUp(5000)
+    const secret = newScorerCode()
+    const { code, status } = await setSeason(secret, { add: [night] })
+    expect(status).toBe(200)
+    expect(await read(code)).toMatchObject({ season: { name: 'Winter' }, nights: [] })
+    l.append([{ t: 'finalized' }])
+    await l.whenBackedUp(5000)
+    l.disconnect()
+    // Someone else's key, an old change and a broken one are all refused.
+    expect((await setSeason(secret, { season: { ...season, name: 'Hacked' } }, newScorerCode())).status).toBe(403)
+    expect((await setSeason(secret, { at: Date.now() - 3_600_000 })).status).toBe(403)
+    expect((await setSeason(secret, { add: ['<b>'] })).status).toBe(403)
+    await setSeason(secret, { season: { ...season, name: 'Winter league' } })
+    const page = await read(code)
+    expect(page?.season.name).toBe('Winter league')
+    expect(page?.nights).toHaveLength(1)
+    expect(page?.nights[0]).toMatchObject({ eventId: night, date: meta.date })
+    expect(page?.nights[0]?.rows[0]).toMatchObject({ name: 'a', place: 1, started: true, players: [{ id: 'a', name: 'a' }] })
+    expect(JSON.stringify(page)).not.toContain(secret)
+    expect(await (await fetch(`${cloud.url}/s/${code}`)).text()).toContain('<title>Winter league</title>')
+    await setSeason(secret, { remove: [night] })
+    expect((await read(code))?.nights).toEqual([])
+    await setSeason(secret, { gone: true })
+    expect(await read(code)).toBeNull()
   })
 })

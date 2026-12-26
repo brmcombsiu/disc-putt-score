@@ -89,6 +89,9 @@ h3 { font-size: 1.2rem; margin: 1rem 0 0.5rem; }
 .format-row:disabled { opacity: 1; }
 .tag { flex: none; font-size: 0.875rem; font-weight: 600; color: var(--muted); }
 .tag.live { color: var(--good); }
+.card-row .tag { margin-left: 0.5rem; }
+.checked-in { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.25rem 1rem; }
+.checked-in li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .row { display: flex; align-items: center; gap: 0.75rem; min-height: 3rem; }
 
 /* The five featured formats: a ladder, with the first rung largest. */
@@ -175,7 +178,7 @@ ul.alert { display: grid; gap: 0.25rem; }
 .tabs { position: fixed; inset: auto 0 0; z-index: 5; display: flex; justify-content: center; padding: 0.25rem max(0.5rem, env(safe-area-inset-right)) calc(0.25rem + env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left)); background: var(--surface); box-shadow: 0 -1px 0 var(--line); }
 .tabs button { flex: 1; max-width: 10rem; min-height: 3.5rem; border: 0; background: none; color: var(--muted); font: 600 1.1875rem var(--display); }
 .tabs button[aria-current] { color: var(--text); box-shadow: inset 0 3px 0 var(--band); }
-.sync { flex: none; min-height: 3rem; max-width: 5.75rem; padding: 0 0.25rem; border: 0; background: none; color: var(--muted); font-size: 0.9375rem; font-weight: 600; line-height: 1.15; text-align: right; }
+.sync { min-width: 3rem; flex: none; min-height: 3rem; max-width: 5.75rem; padding: 0 0.25rem; border: 0; background: none; color: var(--muted); font-size: 0.9375rem; font-weight: 600; line-height: 1.15; text-align: right; }
 .sync.good { color: var(--good); }
 .sync.bad { display: grid; place-items: center; color: var(--bad); }
 .card-row { display: grid; gap: 0.25rem; width: 100%; padding: 0.875rem 1rem; border: 0; border-radius: var(--r); background: var(--surface); text-align: left; }
@@ -207,6 +210,7 @@ ul.alert { display: grid; gap: 0.25rem; }
 .scorecard th[scope='row'] { text-align: left; font-weight: 500; font-size: 0.9375rem; color: var(--muted); min-width: 5rem; }
 .scorecard td { font: 600 1.25rem var(--display); }
 .scorecard td button { min-width: 3rem; width: 100%; height: 3rem; border: 0; background: none; font: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.scorecard .round th { text-align: left; font-size: 0.9375rem; color: var(--text); padding-top: 0.75rem; }
 .scorecard .conflict { background: color-mix(in srgb, var(--miss) 28%, transparent); }
 .correct { display: grid; gap: 0.25rem; }
 .payouts li { display: flex; align-items: center; min-height: 3rem; border-bottom: 1px solid var(--line); }

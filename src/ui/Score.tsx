@@ -4,8 +4,10 @@ import { useLibrary } from '../store/library'
 import { Icon, Sheet } from './components'
 import { CorrectSheet, Scorecard, type CellPick } from './Scorecard'
 import { SyncChip, type EventProps } from './Event'
+import { roundName } from './describe'
 import { cue, freshTap, useWakeLock } from './feedback'
 import { useUnsaved } from './offline'
+import { canAdjust, PointsSheet } from './Points'
 import { back, go } from './router'
 
 export function Score({ live, snap, p, base, cardId, alert }: EventProps & { cardId: string; alert: ReactNode }) {
@@ -14,6 +16,7 @@ export function Score({ live, snap, p, base, cardId, alert }: EventProps & { car
   const [prefer, setPrefer] = useState<{ playerId: string; round: number; unitId: string } | null>(null)
   const [fault, setFault] = useState(false)
   const [sheet, setSheet] = useState(false)
+  const [points, setPoints] = useState(false)
   const [cell, setCell] = useState<CellPick | null>(null)
   const [last, setLast] = useState('')
   useWakeLock(settings.keepAwake)
@@ -41,7 +44,8 @@ export function Score({ live, snap, p, base, cardId, alert }: EventProps & { car
   const party = config.contest.kind === 'elimination' || config.contest.kind === 'progression'
   const sweepable = !!turn && !party && (config.scorer.kind === 'points' || config.scorer.kind === 'table') && turn.attemptsInUnit - turn.attempt > 1
   const left = turn ? turn.attemptsInUnit - turn.attempt : 0
-  const readOnly = !snap.canScore || p.folded.finalized
+  const readOnly = !(snap.canScore || snap.myCards.has(cardId)) || p.folded.finalized
+  const cardPlayers = card.sideIds.flatMap((s) => p.sides.get(s)?.playerIds ?? [])
 
   const tap = (outcome: Outcome, count = 1) => {
     if (!turn || readOnly || !freshTap()) return
@@ -86,7 +90,7 @@ export function Score({ live, snap, p, base, cardId, alert }: EventProps & { car
               <strong>{turn.unitLabel}</strong>
               {turn.distanceFt !== undefined && <span className="feet">{turn.distanceFt} ft</span>}
               {unit && unit.multiplier !== 1 && !party && <span className="mult">×{unit.multiplier}</span>}
-              {rounds > 1 && !party && <span>Round {turn.round + 1}</span>}
+              {rounds > 1 && !party && <span>{roundName(config, turn.round)}</span>}
               {config.contest.kind === 'race' && <span>Inning {turn.round * config.structure.units.length + 1}</span>}
             </p>
             <p className="now-player">{name(turn.playerId)}</p>
@@ -129,7 +133,7 @@ export function Score({ live, snap, p, base, cardId, alert }: EventProps & { car
       <div className="pad">
         <p className="sr" role="status">{last}</p>
         {readOnly ? (
-          <p className="pad-note">{p.folded.finalized ? 'Results are final. Reopen the event in Manage to change scores.' : 'You’re watching. Enter the scorer code under Share to help score.'}</p>
+          <p className="pad-note">{p.folded.finalized ? 'Results are final. Reopen the event in Manage to change scores.' : snap.me ? 'You can score your own card. This one belongs to someone else.' : 'You’re watching. Enter the scorer code under Share to help score.'}</p>
         ) : (
           <>
             {turn && (config.outcomes.metalEnabled || config.outcomes.fault !== 'none' || sweepable) && (
@@ -144,7 +148,8 @@ export function Score({ live, snap, p, base, cardId, alert }: EventProps & { car
           </>
         )}
       </div>
-      {sheet && <Sheet title={card.label} onClose={() => setSheet(false)}><Scorecard p={p} result={result} onPick={readOnly ? undefined : (c) => { setSheet(false); setCell(c) }} />{!readOnly && <p className="hint">Tap a score to correct it.</p>}</Sheet>}
+      {sheet && <Sheet title={card.label} onClose={() => setSheet(false)}><Scorecard p={p} result={result} onPick={readOnly ? undefined : (c) => { setSheet(false); setCell(c) }} />{!readOnly && <p className="hint">Tap a score to correct it.</p>}{!readOnly && canAdjust(p) && <button className="btn" onClick={() => { setSheet(false); setPoints(true) }}>Extra points or penalty</button>}</Sheet>}
+      {points && <PointsSheet live={live} p={p} playerIds={cardPlayers} cardId={cardId} all={snap.canScore} onClose={() => setPoints(false)} />}
       {cell && <CorrectSheet live={live} p={p} pick={cell} onClose={() => setCell(null)} />}
     </main>
   )

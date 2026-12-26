@@ -18,7 +18,7 @@ export function slotKey(config: EventConfig, s: SlotRef): string {
   return `${scope}|${s.playerId}|${s.round}|${s.unitId}|${s.attempt}`
 }
 
-export interface Adjust { eventId: string; playerId: string; points: number; reason: string; by: string }
+export interface Adjust { eventId: string; cardId?: string; playerId: string; points: number; reason: string; by: string }
 
 export interface Folded {
   meta: EventMeta
@@ -119,7 +119,7 @@ export function foldLog(events: readonly LogEvent[]): Folded {
         if (f.finalized) f.lateEntries++
         break
       case 'adjust':
-        f.adjusts.push({ eventId: e.id, playerId: b.playerId, points: b.points, reason: b.reason, by: e.by })
+        f.adjusts.push({ eventId: e.id, playerId: b.playerId, points: b.points, reason: b.reason, by: e.by, ...(b.cardId ? { cardId: b.cardId } : {}) })
         if (f.finalized) f.lateEntries++
         break
       case 'grant':

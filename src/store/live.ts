@@ -336,12 +336,15 @@ export class LiveEvent implements Replica {
   // ---- internals
   private add(events: LogEvent[]): void {
     for (const k of grantedIn(events)) this.granted.add(k)
+    const { me } = this.snap
     for (const e of events) {
       this.byId.set(e.id, e)
       this.lamport = Math.max(this.lamport, e.lamport)
     }
     this.resort()
     this.publish()
+    // Let in or shut out: the others need to know whether this phone still asks.
+    if (this.snap.me !== me) for (const x of this.sessions) x.hello()
     this.record = { ...this.record, ...this.summary(), total: this.sorted.length, updatedAt: this.now() }
     this.save(events)
     this.publish()

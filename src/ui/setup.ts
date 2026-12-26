@@ -80,4 +80,36 @@ export function bestCard(p: Projection, cards: readonly Card[], perCard = p.fold
   return cards.filter((c) => !c.closed).sort((a, b) => rank(a) - rank(b) || a.sideIds.length - b.sideIds.length)[0]
 }
 
+/** Nothing scored yet, so cards can still be dealt over. */
+export const untouched = (p: Projection) => !p.folded.finalized && !p.folded.attempts.size && !p.folded.bracketResults.size
+
+/** 'auto' picks a card, 'later' leaves them off, 'new' starts one; anything else is a card's ID. */
+export type Where = 'auto' | 'later' | 'new' | (string & {})
+
+/** Log entries that check people in and put them on a card. */
+export function admit(p: Projection, players: Player[], where: Where, id: () => string): EventBody[] {
+  const bodies: EventBody[] = players.map((player) => ({ t: 'player', player }))
+  const { size } = p.config.sides
+  let sideIds = players.map((x) => x.id)
+  if (size > 1) {
+    const sides = dealTeams(sideIds, size).map((playerIds): Side => ({ id: id(), playerIds, name: names(playerIds, players) }))
+    bodies.push(...sides.map((side): EventBody => ({ t: 'side', side })))
+    sideIds = sides.map((s) => s.id)
+  }
+  if (!sideIds.length || where === 'later' || !isFieldContest(p.config.contest)) return bodies
+  if (where === 'new') {
+    const n = Math.max(p.cards.length, ...p.cards.map((c) => Number(/^Card (\d+)$/.exec(c.label)?.[1] ?? 0)))
+    return [...bodies, { t: 'card', card: { id: id(), label: `Card ${n + 1}`, sideIds, startUnit: 0 } }]
+  }
+  const cards = p.cards.map((c) => ({ ...c, sideIds: [...c.sideIds] }))
+  const touched = new Set<Card>()
+  for (const s of sideIds) {
+    const c = where === 'auto' ? bestCard(p, cards) : cards.find((x) => x.id === where)
+    if (!c) break
+    c.sideIds.push(s)
+    touched.add(c)
+  }
+  return [...bodies, ...[...touched].map((card): EventBody => ({ t: 'card', card }))]
+}
+
 const dealTeams = (ids: string[], size: number) => Array.from({ length: Math.ceil(ids.length / size) }, (_, i) => ids.slice(i * size, i * size + size))

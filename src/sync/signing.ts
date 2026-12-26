@@ -1,5 +1,5 @@
 import { ed25519 } from '@noble/curves/ed25519.js'
-import type { LogEvent } from '../engine'
+import { compareEvents, type LogEvent } from '../engine'
 import { fromB64, toB64, type Keys } from './codes'
 
 /** JSON with sorted keys and no undefined values, so every device signs identical bytes. */
@@ -41,7 +41,14 @@ export async function verifyEvent(e: LogEvent, pub: Uint8Array): Promise<boolean
 
 /** What a player's own phone may sign. Whether it may for a given card is decided when the log is replayed. */
 const PLAYER_MAY = new Set(['attempt', 'adjust', 'void'])
+/** Phones ever let in, including any shut out since. */
 export const grantedIn = (events: Iterable<LogEvent>): string[] => [...events].flatMap((e) => (e.body.t === 'grant' && !e.key ? [e.body.pub] : []))
+/** Phones that may score now. */
+export function allowedNow(grants: readonly LogEvent[]): Set<string> {
+  const out = new Set<string>()
+  for (const { body: b } of [...grants].sort(compareEvents)) if (b.t === 'grant') { if (b.off) out.delete(b.pub); else out.add(b.pub) }
+  return out
+}
 
 /**
  * Which entries are properly signed: by the event's key, or by a player's phone that the event's key

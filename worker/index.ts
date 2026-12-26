@@ -135,7 +135,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};
 /** Short share link: shows the event's name and leaders in group chats, then opens the live board. */
 async function preview(env: Env, url: URL, code: string, season = false): Promise<Response> {
   const known = CODE.test(code)
-  const s = !known ? null : season ? { name: await seasonBook(env, code).name(), text: 'Season standings.' } : await room(env, code).summary()
+  const s = !known ? null : season ? { name: await seasonBook(env, code).title(), text: 'Season standings.' } : await room(env, code).summary()
   const title = esc(s?.name || 'Disc Putt Score')
   const text = esc(s?.text ?? 'Live scores for disc golf putting leagues.')
   const to = known ? `/#/${season ? 'standings' : 'live'}/${code}` : '/'

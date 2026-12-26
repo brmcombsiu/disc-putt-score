@@ -31,6 +31,7 @@ If sign-in fails, the message says why. "Sign-in key was refused" means the clie
 ### What the server keeps
 
 - **Events:** the full log, under the event's code. Anyone with the viewer code can read it; only entries signed with the scorer code are accepted. A scorer can delete the online copy under **Manage**.
+- **Seasons:** a season's name, points and which nights belong to it. Anyone with its link can read the standings; only the organizer's phones can change it. Deleting the season takes the page down.
 - **Accounts:** name, email, roster, seasons, saved formats and scorer codes, so another phone can pick up scoring. Deleting the account erases them.
 - **Players:** each roster player's final results and up to 10 phones to notify. These are found by the player's random ID, which anyone who can watch one of their events can see.
 
@@ -75,9 +76,21 @@ npm run build:cloud && npm run e2e:cloud   # the same for the Cloudflare version
 | Lane Match to 21 | 4 putts an inning, matching makes cancel |
 | Skins | 9 holes, 3 putts each, ties carry, last hole goes to a putt-off |
 | Stroke Play | 9 holes, putt until it drops (5 at most), countback on ties |
+| 12-Station Short and Long | 2 rounds of 12 stations, 2 putts each: short putts first, then long. 1 point a make |
 | More | Doubles Ladder, Sweep Ladder, Match Play, 18-Hole Net Medal, P-U-T-T, Around the World, Ring of Fire |
 
 Tap **Change rules** on any of them to adjust distances, points, foot faults, bonuses, teams, handicaps and tiebreakers, then save the result as your own or share it as a link. Rules can also change mid-event: every score so far is re-scored, and the change is kept in the history.
+
+## League night
+
+1. **Start:** tap **Repeat** on the home screen for the same players, rules and cards as last time, or pick a format.
+2. **Check in:** **Open check-in, deal cards later** shows a code to scan. Deal once everyone is here, and deal again any time before the first putt.
+3. **Late arrivals:** add them in **Manage** and pick a card, or let the app choose one.
+4. **Extra points and penalties:** open a scorecard, or a player in **Manage**. They're listed in the history and can be removed.
+5. **Finish:** the app lists unfinished cards, people with no putts and putts scorers disagree on before it makes results final. Payouts can have a purse for each division.
+6. **Season:** points add up across nights, overall or by division. On the Cloudflare version, **Send season link** gives everyone a page that updates itself.
+
+People who checked in but never putted get no place, prize money or season points.
 
 ## Scoring on several phones
 
@@ -85,6 +98,8 @@ Each event has two codes, shared by QR, link or typing:
 
 - **Viewer code** (`V-…`): watch the live board.
 - **Scorer code** (`S-…`): enter and correct scores. Treat it like a key.
+
+Players who ask to play from their own phone can also score **their own card**, with no code. The scorer decides when adding them, and can turn a phone off under **Manage**. That phone can enter, correct and undo putts on its card, and nothing else.
 
 Every tap is saved on the phone first. When phones are connected they compare what they hold and swap only what's missing. If two scorers enter different results for the same putt, the later entry counts and the putt is flagged under **History** until someone picks.
 
@@ -119,7 +134,7 @@ src/config/    name and links that are safe to edit
 
 **Adding a different backend:** implement `SyncAdapter` in `src/sync/adapter.ts` (connect, send to a peer, report peers) and pass it as `remote` to `LiveEvent.connect()`. The log, outbox, merging and signatures stay the same.
 
-**Signatures:** the scorer code derives an Ed25519 key, and the viewer code is a fingerprint of its public half. Phones drop entries not signed with the event's key. Scorers share one key, so the name beside a score is a label, not proof of who entered it.
+**Signatures:** the scorer code derives an Ed25519 key, and the viewer code is a fingerprint of its public half. Phones drop entries not signed with the event's key, or with the key of a player's phone the scorer has let in. What such a phone may change is decided when the log is replayed (`foldLog`), so every phone agrees. A season's page works the same way, with a key of its own. Scorers share one key, so the name beside a score is a label, not proof of who entered it.
 
 ## Sharing an address with other apps
 

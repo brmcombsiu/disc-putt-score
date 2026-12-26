@@ -34,7 +34,7 @@
         { "name": "ACCOUNT", "class_name": "Account" },
         { "name": "DIRECTORY", "class_name": "Directory" },
         { "name": "PLAYER", "class_name": "PlayerIndex" },
-      { "name": "SEASON", "class_name": "SeasonBook" }
+        { "name": "SEASON", "class_name": "SeasonBook" }
       ]
     },
     "ratelimits": [{ "name": "LIMIT", "namespace_id": "4128", "simple": { "limit": 600, "period": 60 } }]
