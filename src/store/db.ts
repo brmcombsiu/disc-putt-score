@@ -99,6 +99,12 @@ export function db(): Promise<IDBPDatabase<Schema>> {
 
 export const loadLog = async (eventId: string): Promise<LogEvent[]> => (await db()).getAllFromIndex('log', 'eventId', eventId)
 
+/** Resolves once every write already started has landed: the browser runs overlapping write transactions in order. */
+export async function writesDone(): Promise<void> {
+  const d = await db()
+  await d.transaction([...d.objectStoreNames], 'readwrite').done
+}
+
 /** Entries and the event summary land in one transaction: both or neither. */
 export async function saveEntries(entries: readonly LogEvent[], record: EventRecord): Promise<void> {
   const tx = (await db()).transaction(['log', 'events'], 'readwrite', { durability: 'strict' })

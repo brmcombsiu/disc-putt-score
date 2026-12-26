@@ -48,6 +48,10 @@ The app appears at `https://<your-username>.github.io/<repository-name>/`. The b
 
 On your phone, open the address and choose **Add to Home Screen**.
 
+## Updates
+
+Raise the version with `npm version <number> --no-git-tag-version` in each change you publish. The app looks for a new version when it opens and when it comes back to the screen, downloads it, and reloads itself once. It waits while someone is scoring or filling something in, and never reloads until every score is saved. **Settings → Check for updates** does it on the spot.
+
 ## Run it locally
 
 Needs Node 22.12 or newer.

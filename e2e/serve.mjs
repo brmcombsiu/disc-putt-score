@@ -7,7 +7,7 @@ import { WebSocketServer } from 'ws'
 const PORT = Number(process.env.PORT ?? 4179)
 const BASE = '/disc-putt-score/'
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff', '.webmanifest': 'application/manifest+json' }
-const root = new URL('../dist/', import.meta.url).pathname
+const root = process.env.DIST ?? new URL('../dist/', import.meta.url).pathname
 
 const server = createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
