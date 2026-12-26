@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { ItemKind } from '../cloud/types'
 import { NS } from '../config/site'
 import type { EventConfig, SeasonConfig } from '../engine'
-import { db, deleteEvent, DEFAULT_SETTINGS, type AccountState, type Claim, type EventRecord, type RosterPlayer, type Settings } from './db'
+import { db, deleteEvent, DEFAULT_SETTINGS, type AccountState, type Claim, type EventRecord, type RosterPlayer, type SavedSeason, type Settings } from './db'
 
 /** Everything on this phone except the logs themselves. */
 export interface Library {
@@ -11,7 +11,7 @@ export interface Library {
   events: EventRecord[]
   roster: RosterPlayer[]
   formats: EventConfig[]
-  seasons: SeasonConfig[]
+  seasons: SavedSeason[]
   settings: Settings
   /** Players this person has said are them. */
   claims: Claim[]
@@ -60,7 +60,10 @@ export function noteEvent(r: EventRecord): void {
   announce()
 }
 export async function removeEvent(id: string): Promise<void> {
+  const season = state.seasons.find((s) => s.secret && s.id === state.events.find((e) => e.id === id)?.seasonId)
   await deleteEvent(id)
+  // Remembered with the season, so the public page drops this night too.
+  if (season) await saveSeason({ ...season, removed: [...new Set([...(season.removed ?? []), id])].slice(-200) })
   onChange('event', id, true)
   set({ events: state.events.filter((e) => e.id !== id) })
   announce()
@@ -91,11 +94,20 @@ export async function removeFormat(id: string): Promise<void> {
   set({ formats: state.formats.filter((f) => f.id !== id) })
   announce()
 }
-export async function saveSeason(s: SeasonConfig): Promise<void> {
+export async function saveSeason(s: SavedSeason): Promise<void> {
   await (await db()).put('seasons', s)
   onChange('season', s.id, false)
   set({ seasons: upsert(state.seasons, s) })
   announce()
+}
+/** The season as others may see it: without the key that signs changes to its page. */
+export const publicSeason = ({ id, name, points, participation, bestOf, byDivision, link }: SavedSeason): SeasonConfig => ({ id, name, points, participation, bestOf, ...(byDivision ? { byDivision } : {}), ...(link ? { link } : {}) })
+
+/** The season in use: the one last played or made. Seasons someone else runs come last. */
+export function currentSeason({ seasons, events }: Pick<Library, 'seasons' | 'events'>): SavedSeason | undefined {
+  const when = (s: SavedSeason) => Math.max(s.createdAt ?? 0, ...events.filter((e) => e.seasonId === s.id).map((e) => Date.parse(e.date) || 0))
+  const theirs = (s: SavedSeason) => Number(!s.secret && !!s.link)
+  return [...seasons].sort((a, b) => theirs(a) - theirs(b) || when(b) - when(a))[0]
 }
 export async function removeSeason(id: string): Promise<void> {
   await (await db()).delete('seasons', id)

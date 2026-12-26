@@ -1,13 +1,14 @@
 import type { FollowRequest, PlayerResult } from '../src/cloud/types'
 import { randomId, toB64 } from '../src/sync/codes'
 import { hash } from './account'
-import { account, directory, player, room, type Env } from './env'
+import { account, directory, player, room, seasonBook, type Env } from './env'
 import { begin, clearPending, complete, cookie, enabledProviders, SignInError } from './oauth'
 import { isTarget } from './push'
 
 export { Account, Directory } from './account'
 export { PlayerIndex } from './player'
 export { EventRoom } from './room'
+export { SeasonBook } from './season'
 
 const CODE = /^[0-9A-HJKMNP-TV-Z]{12}$/
 const SESSION = '__Host-dps'
@@ -49,6 +50,13 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
       const x = await body(request)
       return (await room(env, b).erase(Number(x?.at), String(x?.sig ?? ''))) ? json({ ok: true }) : json({ error: 'refused' }, 403)
     }
+  }
+  if (a === 'season' && CODE.test(b) && !c) {
+    if (method === 'GET') {
+      const page = await seasonBook(env, b).page()
+      return page ? json(page) : json({ error: 'not found' }, 404)
+    }
+    if (method === 'POST') return (await seasonBook(env, b).change(b, await body(request))) ? json({ ok: true }) : json({ error: 'refused' }, 403)
   }
   if (a === 'config' && method === 'GET') return json({ providers: enabledProviders(env), vapid: (await directory(env).vapid()).publicKey })
 
@@ -125,11 +133,12 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 
 /** Short share link: shows the event's name and leaders in group chats, then opens the live board. */
-async function preview(env: Env, url: URL, code: string): Promise<Response> {
-  const s = CODE.test(code) ? await room(env, code).summary() : null
+async function preview(env: Env, url: URL, code: string, season = false): Promise<Response> {
+  const known = CODE.test(code)
+  const s = !known ? null : season ? { name: await seasonBook(env, code).name(), text: 'Season standings.' } : await room(env, code).summary()
   const title = esc(s?.name || 'Disc Putt Score')
   const text = esc(s?.text ?? 'Live scores for disc golf putting leagues.')
-  const to = CODE.test(code) ? `/#/live/${code}` : '/'
+  const to = known ? `/#/${season ? 'standings' : 'live'}/${code}` : '/'
   const nonce = randomId(16)
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="description" content="${text}"><meta property="og:title" content="${title}"><meta property="og:description" content="${text}"><meta property="og:image" content="${url.origin}/icon-512.png"><meta name="robots" content="noindex"><script nonce="${nonce}">location.replace(${JSON.stringify(to)})</script></head><body><p><a href="${to}">Open ${title}</a></p></body></html>`,
@@ -142,6 +151,7 @@ export default {
     const url = new URL(request.url)
     try {
       if (url.pathname.startsWith('/api/')) return await api(request, env, url)
+      if (url.pathname.startsWith('/s/')) return await preview(env, url, url.pathname.slice(3), true)
       if (url.pathname.startsWith('/l/')) return await preview(env, url, url.pathname.slice(3))
     } catch (e) {
       console.error(url.pathname.split('/').slice(0, 3).join('/'), e instanceof Error ? e.message : e)

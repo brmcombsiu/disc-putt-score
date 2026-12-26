@@ -12,6 +12,8 @@ export interface StationOrHoleDef {
   id: string
   label: string
   distanceFt?: number
+  /** Distance in each round, where it changes from round to round. Rounds left out use distanceFt. */
+  roundFt?: (number | null)[]
   /** Multiplies the unit's putt points. */
   multiplier: number
   /** Putts each player throws here (ignored by the bowling and strokes scorers). */
@@ -25,6 +27,8 @@ export interface StructureConfig {
   units: StationOrHoleDef[]
   /** How many times the full list of units is played. Open-ended contests treat this as unused. */
   rounds: number
+  /** What to call each round, for example "Short putts" and "Long putts". */
+  roundNames?: string[]
   /** 'player': finish all putts, then pass. 'attempt': one putt each, rotating. */
   turnOrder: 'player' | 'attempt'
   leadOff: 'fixed' | 'rotate'
@@ -176,6 +180,20 @@ export interface PayoutConfig {
   feeCents: number
   /** Percent of the purse by finishing place. */
   percents: number[]
+  /** One purse for each division, in place of the single purse above. '' is players without one. */
+  divisions?: DivisionPayout[]
+}
+export interface DivisionPayout { name: string; buyInCents: number; addedCents: number; feeCents: number; percents: number[] }
+
+/** How cards were dealt. Kept with the event so the next one can start the same way. */
+export interface CardSetup {
+  perCard: number
+  order: 'random' | 'listed'
+  /** Shotgun start: each card begins at a different station. */
+  spread: boolean
+  teams: 'random' | 'seeded' | 'listed'
+  matchups: 'pairs' | 'everyone' | 'pools' | 'single' | 'double'
+  pools: number
 }
 
 export interface EventMeta {
@@ -183,6 +201,7 @@ export interface EventMeta {
   date: string
   kind: 'league' | 'casual' | 'tournament'
   season?: SeasonConfig
+  setup?: CardSetup
 }
 
 export interface SeasonConfig {
@@ -194,6 +213,10 @@ export interface SeasonConfig {
   participation: number
   /** Only the best N weeks count; 0 counts all. */
   bestOf: number
+  /** Each division earns points against its own players only. */
+  byDivision?: boolean
+  /** Code of the page anyone can open. */
+  link?: string
 }
 
 export interface SlotRef {
@@ -230,6 +253,10 @@ export type EventBody =
   | { t: 'card'; card: Card }
   | { t: 'card-removed'; cardId: string }
   | AttemptBody
+  /** Points (or strokes) the director gives or takes, outside the putts. */
+  | { t: 'adjust'; playerId: string; points: number; reason: string; cardId?: string }
+  /** Lets a player's own phone score the cards that player is on. */
+  | { t: 'grant'; pub: string; playerId: string; off?: boolean }
   | { t: 'void'; targets: string[]; reason?: string }
   | { t: 'tiebreak'; sideIds: string[] }
   | { t: 'payout'; payout: PayoutConfig }
@@ -252,6 +279,8 @@ export interface LogEvent {
   at: number
   by: string
   body: EventBody
+  /** Public key of a player's phone, when it signed this in place of the event's own key. */
+  key?: string
   sig?: string
 }
 
@@ -324,6 +353,8 @@ export interface SideLine {
   /** 1-based finish within the card, for contests decided on the card. */
   place?: number
   skins?: number
+  /** Points added or taken off outside the putts. Already in the score. */
+  extra?: number
 }
 
 export interface CardResult {

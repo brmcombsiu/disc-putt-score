@@ -1,5 +1,8 @@
 import type { Attempt, BonusRule, Cell, EventConfig, StationOrHoleDef } from '../types'
 
+/** How far this putt is in this round. */
+export const distanceAt = (u: StationOrHoleDef | undefined, round: number): number | undefined => u?.roundFt?.[round] ?? u?.distanceFt
+
 export interface Step {
   /** Position in the whole contest. */
   step: number

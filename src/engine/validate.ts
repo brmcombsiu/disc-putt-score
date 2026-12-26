@@ -11,10 +11,12 @@ export function validateConfig(c: EventConfig): string[] {
   if (!units.length || units.length > 36) out.push(`Use between 1 and 36 ${unitName}s.`)
   if (new Set(units.map((u) => u.id)).size !== units.length) out.push(`Two ${unitName}s share the same ID.`)
   if (!whole(rounds, 1, 20)) out.push('Rounds must be between 1 and 20.')
+  if (c.structure.roundNames !== undefined && !(Array.isArray(c.structure.roundNames) && c.structure.roundNames.length <= 20 && c.structure.roundNames.every((n) => typeof n === 'string' && n.length <= 40))) out.push('Round names must be 40 letters or fewer.')
   for (const u of units) {
     if (!whole(u.attempts, 1, 20)) out.push(`${u.label}: putts must be between 1 and 20.`)
     if (!finite(u.multiplier, 0, 100)) out.push(`${u.label}: multiplier must be between 0 and 100.`)
     if (u.distanceFt !== undefined && !finite(u.distanceFt, 1, 200)) out.push(`${u.label}: distance must be between 1 and 200 ft.`)
+    if (u.roundFt !== undefined && !(Array.isArray(u.roundFt) && u.roundFt.length <= 20 && u.roundFt.every((n) => n === null || finite(n, 1, 200)))) out.push(`${u.label}: each round’s distance must be between 1 and 200 ft.`)
     if (u.par !== undefined && !finite(u.par, 1, 20)) out.push(`${u.label}: par must be between 1 and 20.`)
   }
   for (const [k, v] of Object.entries({ make: c.outcomes.make, miss: c.outcomes.miss, metal: c.outcomes.metal, 'foot fault': c.outcomes.faultPenalty })) if (!finite(v, -1000, 1000)) out.push(`Enter a number of points for ${k}.`)

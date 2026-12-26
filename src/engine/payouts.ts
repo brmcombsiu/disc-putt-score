@@ -1,3 +1,4 @@
+import { renumber } from './divisions'
 import type { PayoutConfig, Standing } from './types'
 
 export interface PayoutLine { sideId: string; name: string; place: number; cents: number }
@@ -12,11 +13,14 @@ export function suggestPercents(entries: number): number[] {
   return [36, 24, 17, 13, 10]
 }
 
-export function computePayouts(standings: readonly Standing[], cfg: PayoutConfig): PayoutResult {
-  const entries = standings.length
+/** Everyone who putted. Before the first putt, everyone checked in. */
+export const paidEntries = (standings: readonly Standing[]): number => standings.filter((s) => s.started).length || standings.length
+
+export function computePayouts(standings: readonly Standing[], cfg: Pick<PayoutConfig, 'buyInCents' | 'addedCents' | 'feeCents' | 'percents'>): PayoutResult {
+  const entries = paidEntries(standings)
   const clubCents = Math.min(cfg.feeCents, cfg.buyInCents) * entries
   const purseCents = cfg.buyInCents * entries - clubCents + cfg.addedCents
-  const eligible = standings.filter((s) => !s.withdrawn).sort((a, b) => a.place - b.place)
+  const eligible = standings.filter((s) => !s.withdrawn && s.started).sort((a, b) => a.place - b.place)
   const percents = cfg.percents.slice(0, eligible.length).map((p) => Math.max(0, p))
   const totalPct = percents.reduce((a, b) => a + b, 0)
   if (!eligible.length || totalPct <= 0) return { purseCents, clubCents, lines: [] }
@@ -44,3 +48,16 @@ export function computePayouts(standings: readonly Standing[], cfg: PayoutConfig
 }
 
 export const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+export interface DivisionResult extends PayoutResult { name: string; entries: number }
+
+/** One result for the whole field, or one for each division. */
+export function allPayouts(standings: readonly Standing[], cfg: PayoutConfig, divisionOf: (s: Standing) => string): DivisionResult[] {
+  if (!cfg.divisions?.length) return [{ name: '', entries: paidEntries(standings), ...computePayouts(standings, cfg) }]
+  // Decided for the whole field, so a division nobody has putted in yet isn't counted as paid.
+  const begun = standings.some((s) => s.started)
+  return cfg.divisions.map((d) => {
+    const rows = renumber(standings.filter((s) => divisionOf(s) === d.name && (!begun || s.started)))
+    return { name: d.name, entries: rows.length, ...computePayouts(rows, d) }
+  })
+}

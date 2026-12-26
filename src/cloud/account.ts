@@ -1,11 +1,12 @@
 import { CLOUD, NS } from '../config/site'
-import { isEventConfig, type SeasonConfig } from '../engine'
+import { isEventConfig } from '../engine'
 import { backUpEvents } from '../store/backup'
-import { db, deleteEvent, type Dirty, type EventRecord, type RosterPlayer } from '../store/db'
+import { db, deleteEvent, type Dirty, type EventRecord, type RosterPlayer, type SavedSeason } from '../store/db'
 import { accountView, getLibrary, loadLibrary, saveAccount, saveSettings, watchChanges } from '../store/library'
 import { forgetOpenEvent, isOpen } from '../store/live'
 import { deriveKeys, fromB64, toB64, viewerCode } from '../sync/codes'
 import { isSeason } from '../sync/guard'
+import { publishSeasons } from './season'
 import type { CloudConfig, Item, ItemKind, PlayerResult, Profile, SyncReply, SyncRequest } from './types'
 
 const PAGE = 200
@@ -133,7 +134,14 @@ async function apply(items: Item[]): Promise<void> {
     } else if (kind === 'player' && text(data.name) && Number.isFinite(data.handicap)) await d.put('roster', data as unknown as RosterPlayer)
     else if (kind === 'claim' && text(data.name)) await d.put('claims', { id, name: data.name })
     else if (kind === 'format' && isEventConfig(data)) await d.put('formats', data)
-    else if (kind === 'season' && isSeason(data)) await d.put('seasons', data as unknown as SeasonConfig)
+    else if (kind === 'season' && isSeason(data)) {
+      const next = data as unknown as SavedSeason
+      const old = await d.get('seasons', id)
+      // A phone that only watched an event can save the season without its key. Put the key back.
+      const lost = old?.secret && !next.secret ? { secret: old.secret, ...(old.link ? { link: old.link } : {}), ...(old.removed ? { removed: old.removed } : {}) } : null
+      await d.put('seasons', { ...next, ...lost })
+      if (lost) mark([{ kind, id, at: Date.now() }])
+    }
   }
   await loadLibrary()
 }
@@ -192,7 +200,13 @@ export const myResults = async (ids: string[]): Promise<PlayerResult[]> => (ids.
 /** Background upkeep: at launch, when signal returns, and when the app comes back to the front. */
 export function startAccount(): void {
   if (!CLOUD) return
-  watchChanges(changed)
+  let soon: ReturnType<typeof setTimeout> | undefined
+  watchChanges((kind, id, deleted) => {
+    changed(kind, id, deleted)
+    if (kind !== 'season' && kind !== 'event') return
+    clearTimeout(soon)
+    soon = setTimeout(() => void publishSeasons().catch(() => undefined), 1000)
+  })
   const tick = () => {
     if (document.visibilityState !== 'visible' || !navigator.onLine) return
     let waiting = false
@@ -201,6 +215,7 @@ export function startAccount(): void {
     if (waiting) void refreshAccount().catch(() => undefined)
     else if (getLibrary().account) void syncAccount().catch(() => undefined)
     void backUpEvents().catch(() => undefined)
+    void publishSeasons().catch(() => undefined)
   }
   tick()
   window.addEventListener('online', tick)

@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
-import { isBracketable, isFieldContest, type EventConfig, type EventMeta, type Player } from '../engine'
+import { Suspense, use, useMemo, useState } from 'react'
+import { compareEvents, isBracketable, isFieldContest, project, type EventConfig, type EventMeta, type Player } from '../engine'
 import { CLOUD } from '../config/site'
 import { findPreset } from '../presets'
-import type { RosterPlayer } from '../store/db'
-import { removeFormat, saveFormat, savePlayers, saveSettings, useLibrary } from '../store/library'
+import { loadLog, type RosterPlayer } from '../store/db'
+import { currentSeason, publicSeason, removeFormat, saveFormat, savePlayers, saveSettings, useLibrary } from '../store/library'
 import { startEvent } from '../store/live'
 import { randomId } from '../sync/codes'
 import { formatLink } from '../sync/share'
@@ -22,16 +22,16 @@ export const newPlayer = (name: string): RosterPlayer => ({ id: `p${randomId(10)
 export const toPlayer = (r: RosterPlayer): Player => ({ id: r.id, name: r.name, handicap: r.handicap, status: 'active', ...(r.division ? { division: r.division } : {}) })
 
 /** Check-in list with an add box that accepts several names at once. */
-export function PlayerPicker({ picked, onChange, exclude = [] }: { picked: string[]; onChange: (ids: string[]) => void; exclude?: string[] }) {
+export function PlayerPicker({ picked, onChange, exclude = [], extra = [] }: { picked: string[]; onChange: (ids: string[]) => void; exclude?: string[]; extra?: readonly RosterPlayer[] }) {
   const { roster } = useLibrary()
   const [text, setText] = useState('')
-  const list = roster.filter((p) => !p.archived && !exclude.includes(p.id))
+  const list = [...roster.filter((p) => !p.archived), ...extra.filter((x) => !roster.some((p) => p.id === x.id))].filter((p) => !exclude.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name))
   const add = () => {
     const names = text.split(/[,\n]/).map((n) => n.trim().slice(0, 40)).filter(Boolean)
     const fresh: RosterPlayer[] = []
     const ids: string[] = []
     for (const n of names) {
-      const known = [...roster, ...fresh].find((p) => p.name.toLowerCase() === n.toLowerCase())
+      const known = [...roster, ...extra, ...fresh].find((p) => p.name.toLowerCase() === n.toLowerCase())
       const p = known ?? newPlayer(n)
       if (!known) fresh.push(p)
       if (known?.archived) fresh.push({ ...known, archived: false })
@@ -61,18 +61,60 @@ export function PlayerPicker({ picked, onChange, exclude = [] }: { picked: strin
 
 const MATCHUPS: [Matchups, string][] = [['pairs', 'One round of pairs'], ['everyone', 'Everyone plays everyone'], ['pools', 'Pools'], ['single', 'Single elimination'], ['double', 'Double elimination']]
 
+export function SetupFields({ config, opts, set }: { config: EventConfig; opts: SetupOptions; set: (patch: Partial<SetupOptions>) => void }) {
+  const h2h = isBracketable(config.contest)
+  return (
+    <>
+      {h2h ? (
+        <>
+          <Field label="Play"><select value={opts.matchups} onChange={(e) => set({ matchups: e.target.value as Matchups })}>{MATCHUPS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Field>
+          {opts.matchups === 'pools' && <Stepper label="Pools" value={opts.pools} min={2} max={8} onChange={(pools) => set({ pools })} />}
+        </>
+      ) : <Stepper label={config.sides.size > 1 ? 'Most teams on a card' : 'Most players on a card'} value={opts.perCard} min={1} max={12} onChange={(perCard) => set({ perCard })} />}
+      {config.sides.size > 1 && <Choice label="Teams" value={opts.teams} options={[['random', 'Random draw'], ['seeded', 'Balanced by handicap'], ['listed', 'In order picked']]} onChange={(teams) => set({ teams })} />}
+      <Choice label={h2h ? 'Seeding' : 'Order'} value={opts.order} options={[['random', 'Shuffle'], ['listed', 'In order picked']]} onChange={(order) => set({ order })} />
+      {canSpread(config) && <Toggle label="Shotgun start" hint={`Each card starts at a different ${config.structure.unitName}.`} checked={opts.spread} onChange={(spread) => set({ spread })} />}
+    </>
+  )
+}
+
+/** What the last night was like, to start the next one from. */
+interface Prior { name: string; config: EventConfig; players: RosterPlayer[]; setup: SetupOptions | undefined; seasonId: string | undefined }
+async function loadPrior(id: string): Promise<Prior | null> {
+  const p = project((await loadLog(id)).sort(compareEvents))
+  if (!p) return null
+  // Skip anyone who was checked in but never putted.
+  const played = new Set(p.standings.filter((s) => s.started).flatMap((s) => p.sides.get(s.sideId)?.playerIds ?? []))
+  const { name, setup, season } = p.folded.meta
+  return {
+    name, config: p.config, setup, seasonId: season?.id,
+    players: [...p.folded.players.values()].filter((x) => !played.size || played.has(x.id)).map(({ id: pid, name: n, handicap, division }) => ({ id: pid, name: n, handicap, ...(division ? { division } : {}) })),
+  }
+}
+
 export function Create({ route }: { route: Route }) {
+  const [prior] = useState(() => { const from = route.query.get('from'); return from ? loadPrior(from).catch(() => null) : null })
+  return prior ? <Suspense fallback={<main className="page"><p className="loading">Opening…</p></main>}><Repeat route={route} promise={prior} /></Suspense> : <Form route={route} />
+}
+function Repeat({ route, promise }: { route: Route; promise: Promise<Prior | null> }) {
+  const prior = use(promise)
+  if (!prior) return <main className="page"><Header title="Event not found" parent="/" /><p>Its scores aren’t on this phone. Open the event once, then try again.</p></main>
+  return <Form route={route} prior={prior} />
+}
+
+function Form({ route, prior }: { route: Route; prior?: Prior }) {
   const lib = useLibrary()
   const id = route.parts[1] ?? ''
   const as = route.query.get('as')
   const kind: EventMeta['kind'] = as === 'casual' || as === 'tournament' ? as : 'league'
-  const found = lib.formats.find((f) => f.id === id) ?? findPreset(id)
+  const found = prior?.config ?? lib.formats.find((f) => f.id === id) ?? findPreset(id)
   const [config, setConfig] = useState<EventConfig | undefined>(found)
-  const [name, setName] = useState(() => (kind === 'league' ? `${weekday()} league` : kind === 'tournament' ? 'Putting tournament' : (found?.name ?? 'Game')))
+  const [name, setName] = useState(() => prior?.name ?? (kind === 'league' ? `${weekday()} league` : kind === 'tournament' ? 'Putting tournament' : (found?.name ?? 'Game')))
   const [date, setDate] = useState(today)
-  const [picked, setPicked] = useState<string[]>([])
-  const [opts, setOpts] = useState<SetupOptions>(() => ({ ...DEFAULT_SETUP, order: kind === 'casual' ? 'listed' : 'random', matchups: kind === 'tournament' ? 'single' : 'pairs', perCard: found && !isFieldContest(found.contest) ? 6 : 4 }))
-  const [seasonId, setSeasonId] = useState(() => (kind === 'league' ? (lib.seasons[0]?.id ?? '') : ''))
+  const [extra] = useState(() => prior?.players ?? [])
+  const [picked, setPicked] = useState<string[]>(() => extra.map((x) => x.id))
+  const [opts, setOpts] = useState<SetupOptions>(() => ({ ...DEFAULT_SETUP, order: kind === 'casual' ? 'listed' : 'random', matchups: kind === 'tournament' ? 'single' : 'pairs', perCard: found && !isFieldContest(found.contest) ? 6 : 4, ...prior?.setup }))
+  const [seasonId, setSeasonId] = useState(() => (kind !== 'league' ? '' : prior?.seasonId && lib.seasons.some((s) => s.id === prior.seasonId) ? prior.seasonId : (currentSeason(lib)?.id ?? '')))
   const [live, setLive] = useState(CLOUD || kind !== 'casual')
   const [scorer, setScorer] = useState(lib.settings.scorerName)
   const [busy, setBusy] = useState(false)
@@ -80,9 +122,10 @@ export function Create({ route }: { route: Route }) {
   const [deleting, setDeleting] = useState(false)
   const [formatName, setFormatName] = useState('')
 
-  const players = useMemo(() => picked.flatMap((p) => lib.roster.find((r) => r.id === p) ?? []).map(toPlayer), [picked, lib.roster])
+  const players = useMemo(() => picked.flatMap((p) => lib.roster.find((r) => r.id === p) ?? extra.find((r) => r.id === p) ?? []).map(toPlayer), [picked, lib.roster, extra])
   if (!config) return <main className="page"><Header title="Format not found" parent="/" /><p>It may have been deleted on this phone.</p></main>
-  const here = `/new/${encodeURIComponent(id)}?as=${kind}`
+  const from = route.query.get('from')
+  const here = `/new/${encodeURIComponent(id)}?as=${kind}${from ? `&from=${from}` : ''}`
 
   if (route.query.get('edit')) {
     return (
@@ -102,14 +145,17 @@ export function Create({ route }: { route: Route }) {
   const custom = config.id.startsWith('custom-')
   const enough = players.length >= (isFieldContest(config.contest) ? 1 : 2)
 
-  const start = async () => {
+  /** With `open`, people check in first and the cards are dealt later. */
+  const start = async (open = false) => {
     setBusy(true)
     try {
       if (scorer.trim() !== lib.settings.scorerName) await saveSettings({ scorerName: scorer.trim().slice(0, 40) })
       const season = lib.seasons.find((s) => s.id === seasonId)
       const { bodies } = buildSetup(config, players, opts, () => randomId(8), Math.random)
-      const eventId = await startEvent({ name: name.trim() || config.name, date, kind, ...(season ? { season } : {}) }, config, live, bodies)
-      const cards = bodies.filter((b) => b.t === 'card')
+      const added = extra.filter((x) => picked.includes(x.id) && !lib.roster.some((r) => r.id === x.id))
+      if (added.length) await savePlayers(added)
+      const eventId = await startEvent({ name: name.trim() || config.name, date, kind, setup: opts, ...(season ? { season: publicSeason(season) } : {}) }, config, live, open ? bodies.filter((b) => b.t === 'player') : bodies)
+      const cards = open ? [] : bodies.filter((b) => b.t === 'card')
       const only = cards.length === 1 && cards[0]?.t === 'card' ? cards[0].card.id : null
       go(`/e/${eventId}`, true)
       // Pushed on top, so Back from the scorecard lands on the event.
@@ -136,20 +182,14 @@ export function Create({ route }: { route: Route }) {
 
       <section aria-labelledby="c-who">
         <h2 id="c-who">Who’s here{players.length ? <span className="count"> {players.length}</span> : ''}</h2>
-        <PlayerPicker picked={picked} onChange={setPicked} />
+        {prior && <p className="hint">Everyone who played {prior.name} last time is picked. Tap anyone who isn’t here.</p>}
+        <PlayerPicker picked={picked} onChange={setPicked} extra={extra} />
+        {picked.length > 0 && <div className="actions"><button className="btn small quiet" onClick={() => setPicked([])}>Clear all</button></div>}
       </section>
 
       <section aria-labelledby="c-cards">
         <h2 id="c-cards">{h2h ? 'Matches' : 'Cards'}</h2>
-        {h2h ? (
-          <>
-            <Field label="Play"><select value={opts.matchups} onChange={(e) => set({ matchups: e.target.value as Matchups })}>{MATCHUPS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Field>
-            {opts.matchups === 'pools' && <Stepper label="Pools" value={opts.pools} min={2} max={8} onChange={(pools) => set({ pools })} />}
-          </>
-        ) : <Stepper label={config.sides.size > 1 ? 'Most teams on a card' : 'Most players on a card'} value={opts.perCard} min={1} max={12} onChange={(perCard) => set({ perCard })} />}
-        {config.sides.size > 1 && <Choice label="Teams" value={opts.teams} options={[['random', 'Random draw'], ['seeded', 'Balanced by handicap'], ['listed', 'In order picked']]} onChange={(teams) => set({ teams })} />}
-        <Choice label={h2h ? 'Seeding' : 'Order'} value={opts.order} options={[['random', 'Shuffle'], ['listed', 'In order picked']]} onChange={(order) => set({ order })} />
-        {canSpread(config) && <Toggle label="Shotgun start" hint={`Each card starts at a different ${config.structure.unitName}.`} checked={opts.spread} onChange={(spread) => set({ spread })} />}
+        <SetupFields config={config} opts={opts} set={set} />
       </section>
 
       <section aria-labelledby="c-event">
@@ -164,6 +204,7 @@ export function Create({ route }: { route: Route }) {
       <div className="dock">
         {enough && problems.length > 0 && <p className="alert" role="status">{problems[0]}</p>}
         <button className="btn primary big" disabled={busy || !enough} onClick={() => void start()}>{busy ? 'Starting…' : enough ? `Start with ${players.length}` : isFieldContest(config.contest) ? 'Add a player to start' : 'Add two players to start'}</button>
+        {kind !== 'casual' && <button className="btn quiet" disabled={busy} onClick={() => void start(true)}>Open check-in, deal cards later</button>}
       </div>
 
       {deleting && (

@@ -1,11 +1,11 @@
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { DurableObject } from 'cloudflare:workers'
-import { eraseText, type Notice, type PlayerResult, type PushTarget } from '../src/cloud/types'
-import { compareEvents, isFieldContest, playerStats, project, sideName, type LogEvent, type Projection } from '../src/engine'
+import { eraseText, type Notice, type PlayerResult, type PushTarget, type SeasonNight } from '../src/cloud/types'
+import { compareEvents, isFieldContest, playerStats, project, sideDivision, sideName, type LogEvent, type Projection } from '../src/engine'
 import { fromB64, viewerCode } from '../src/sync/codes'
 import { isLogEvent } from '../src/sync/guard'
 import { isSame, readAsk, type Ask } from '../src/sync/ask'
-import { verifyEvent } from '../src/sync/signing'
+import { checkEntries, grantedIn } from '../src/sync/signing'
 import { directory, player, type Env } from './env'
 import { sendPush, type Vapid } from './push'
 
@@ -18,6 +18,7 @@ const MAX_ENTRIES = 20_000
 const MAX_PEOPLE = 500
 const MAX_FOLLOWERS = 200
 const MAX_ASKS = 100
+const MAX_GRANTS = 1000
 const MAX_MESSAGE = 2_000_000
 /** Free plans allow 50 outside requests per run. */
 const PUSH_BATCH = 40
@@ -46,6 +47,8 @@ export class EventRoom extends DurableObject<Env> {
     // Answered without waking this object, so idle viewers cost nothing.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
   }
+
+  private grants = () => this.kv.get<LogEvent[]>('grants') ?? []
 
   // ---- connections
   override async fetch(request: Request): Promise<Response> {
@@ -86,6 +89,10 @@ export class EventRoom extends DurableObject<Env> {
     if (this.pub) {
       let batch: LogEvent[] = []
       const flush = () => { if (batch.length) this.send(ws, { t: 'events', events: batch }); batch = [] }
+      // Permissions go first, so the entries that rely on them are accepted on arrival.
+      const { vv } = m
+      const first = this.grants().filter((e) => e.seq > (vv[e.writer] ?? 0))
+      for (let i = 0; i < first.length; i += CHUNK) this.send(ws, { t: 'events', events: first.slice(i, i + CHUNK) })
       for (const [w, n] of Object.entries(this.vv)) {
         const from = m.vv[w] ?? 0
         if (from >= n) continue
@@ -99,7 +106,7 @@ export class EventRoom extends DurableObject<Env> {
     const ask = this.pub ? readAsk(m.ask) : null
     const asks = this.kv.get<Ask[]>('asks') ?? []
     // Kept, so the scorer sees it even if both phones are never on at once.
-    if (ask && !asks.some((a) => same(a, ask))) this.kv.put('asks', [...asks.filter((a) => a.id !== ask.id), ask].slice(-MAX_ASKS))
+    if (ask && !(ask.pub && grantedIn(this.grants()).includes(ask.pub)) && !asks.some((a) => same(a, ask))) this.kv.put('asks', [...asks.filter((a) => a.id !== ask.id), ask].slice(-MAX_ASKS))
     this.send(ws, { t: 'synced' })
     this.announce()
   }
@@ -123,21 +130,23 @@ export class EventRoom extends DurableObject<Env> {
     const { code } = ws.deserializeAttachment() as { code: string }
     const key = fromB64(this.pub)
     const shaped = list.filter((x): x is LogEvent => isLogEvent(x, code))
-    const ok = await Promise.all(shaped.map((e) => verifyEvent(e, key)))
+    const ok = await checkEntries(shaped, key, grantedIn(this.grants()))
     // Nothing below waits, so two phones' batches can't interleave.
     if (!this.pub) return
     let room = MAX_ENTRIES - Object.values(this.vv).reduce((a, b) => a + b, 0)
     const fresh: LogEvent[] = []
     shaped.forEach((x, i) => {
       if (!ok[i] || room <= 0 || x.seq <= (this.vv[x.writer] ?? 0)) return
-      const { id, eventId, writer, seq, lamport, at, by, body, sig } = x
-      const e: LogEvent = { id, eventId, writer, seq, lamport, at, by, body, ...(sig ? { sig } : {}) }
+      const { id, eventId, writer, seq, lamport, at, by, body, key: signer, sig } = x
+      const e: LogEvent = { id, eventId, writer, seq, lamport, at, by, body, ...(signer ? { key: signer } : {}), ...(sig ? { sig } : {}) }
       if (this.sql.exec('INSERT INTO log (writer, seq, json) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING seq', writer, seq, JSON.stringify(e)).toArray().length) {
         fresh.push(e)
         room--
       }
     })
     if (fresh.length) {
+      const grants = fresh.filter((e) => e.body.t === 'grant')
+      if (grants.length) this.kv.put('grants', [...this.grants(), ...grants].slice(-MAX_GRANTS))
       const vv = { ...this.vv }
       for (const w of new Set(fresh.map((e) => e.writer)))
         for (const { seq } of this.sql.exec<{ seq: number }>('SELECT seq FROM log WHERE writer = ? AND seq > ? ORDER BY seq', w, vv[w] ?? 0)) {
@@ -182,7 +191,9 @@ export class EventRoom extends DurableObject<Env> {
     const added = fresh.flatMap((e) => (e.body.t === 'player' ? [e.body.player] : []))
     const players = [...new Set(added.map((x) => x.id))]
     const asks = this.kv.get<Ask[]>('asks') ?? []
-    const left = asks.filter((a) => !added.some((x) => isSame(a, x)))
+    const granted = new Set(grantedIn(fresh))
+    // A phone that also wants to score stays listed until it's let in.
+    const left = asks.filter((a) => (a.pub ? !granted.has(a.pub) : !added.some((x) => isSame(a, x))))
     if (left.length < asks.length) { this.kv.put('asks', left); this.announce() }
     if (players.length) this.ctx.waitUntil(this.watch(players, true))
     // Finishes go through an alarm, which survives restarts and retries.
@@ -318,6 +329,20 @@ export class EventRoom extends DurableObject<Env> {
     const before = this.kv.get<string[]>('published') ?? []
     this.kv.put('published', rows.map((r) => r.playerId))
     await Promise.all([...rows.map((r) => player(this.env, r.playerId).publish(r)), ...before.filter((id) => !rows.some((r) => r.playerId === id)).map((id) => player(this.env, id).unpublish(code))])
+  }
+
+  /** This night for a season's public page, once it's final. */
+  night(): SeasonNight | null {
+    const p = this.projection()?.p
+    if (!p?.folded.finalized) return null
+    const { name, date } = p.folded.meta
+    return {
+      eventId: this.kv.get<string>('code') ?? '', name, date, format: p.config.name,
+      rows: p.standings.map((s) => {
+        const side = p.sides.get(s.sideId)
+        return { id: s.sideId, name: s.name, place: s.place, tied: s.tied, started: s.started, withdrawn: s.withdrawn, display: s.display, division: sideDivision(p.folded, side), players: (side?.playerIds ?? []).map((id) => ({ id, name: p.folded.players.get(id)?.name ?? '?' })) }
+      }),
+    }
   }
 
   /** For link previews. */

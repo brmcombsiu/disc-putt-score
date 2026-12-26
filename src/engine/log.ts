@@ -1,4 +1,4 @@
-import type { AttemptBody, AttemptEvent, BracketConfig, Card, Conflict, EventConfig, EventMeta, LogEvent, PayoutConfig, Player, Side, SlotRef, Attempt } from './types'
+import type { AttemptBody, AttemptEvent, BracketConfig, Card, Conflict, EventConfig, EventMeta, LogEvent, PayoutConfig, Player, Side, SlotRef, Attempt, EventBody } from './types'
 
 /** Total order shared by every device: logical clock, then writer, then sequence. */
 export function compareEvents(a: LogEvent, b: LogEvent): number {
@@ -18,6 +18,8 @@ export function slotKey(config: EventConfig, s: SlotRef): string {
   return `${scope}|${s.playerId}|${s.round}|${s.unitId}|${s.attempt}`
 }
 
+export interface Adjust { eventId: string; playerId: string; points: number; reason: string; by: string }
+
 export interface Folded {
   meta: EventMeta
   config: EventConfig | null
@@ -32,6 +34,11 @@ export interface Folded {
   payout: PayoutConfig | null
   bracket: BracketConfig | null
   bracketResults: Map<string, string>
+  adjusts: Adjust[]
+  /** Players' phones that may score, by public key. */
+  grants: Map<string, string>
+  /** Entries a player's phone made without the right to. They count for nothing. */
+  denied: Set<string>
   finalized: boolean
   /** Scores that reached the log after it was finalized. */
   lateEntries: number
@@ -55,13 +62,31 @@ export function foldLog(events: readonly LogEvent[]): Folded {
     payout: null,
     bracket: null,
     bracketResults: new Map(),
+    adjusts: [],
+    grants: new Map(),
+    denied: new Set(),
     finalized: false,
     lateEntries: 0,
   }
   const attemptEvents: AttemptEvent[] = []
+  // Everyone who has ever been on each card, so moving someone doesn't lose putts already entered for them.
+  const seated = new Map<string, Set<string>>()
+  const cardOf = new Map<string, string>()
+  const onCard = (cardId: string, playerId: string) => [...(seated.get(cardId) ?? [])].some((s) => s === playerId || !!f.sides.get(s)?.playerIds.includes(playerId))
+  const allowed = (key: string, b: EventBody): boolean => {
+    const me = f.grants.get(key)
+    if (!me) return false
+    if (b.t === 'attempt' || b.t === 'adjust') return !!b.cardId && onCard(b.cardId, me) && onCard(b.cardId, b.playerId)
+    return b.t === 'void' && b.targets.every((id) => { const c = cardOf.get(id); return !!c && onCard(c, me) })
+  }
 
   for (const e of events) {
     const b = e.body
+    if (e.key && !allowed(e.key, b)) {
+      f.denied.add(e.id)
+      continue
+    }
+    if ((b.t === 'attempt' || b.t === 'adjust') && b.cardId) cardOf.set(e.id, b.cardId)
     switch (b.t) {
       case 'created':
         f.meta = { ...b.meta }
@@ -84,6 +109,7 @@ export function foldLog(events: readonly LogEvent[]): Folded {
         break
       case 'card':
         f.cards.set(b.card.id, b.card)
+        seated.set(b.card.id, new Set([...(seated.get(b.card.id) ?? []), ...b.card.sideIds]))
         break
       case 'card-removed':
         f.cards.delete(b.cardId)
@@ -91,6 +117,14 @@ export function foldLog(events: readonly LogEvent[]): Folded {
       case 'attempt':
         attemptEvents.push(e as AttemptEvent)
         if (f.finalized) f.lateEntries++
+        break
+      case 'adjust':
+        f.adjusts.push({ eventId: e.id, playerId: b.playerId, points: b.points, reason: b.reason, by: e.by })
+        if (f.finalized) f.lateEntries++
+        break
+      case 'grant':
+        if (b.off) f.grants.delete(b.pub)
+        else f.grants.set(b.pub, b.playerId)
         break
       case 'void':
         for (const id of b.targets) f.voided.add(id)
@@ -121,6 +155,8 @@ export function foldLog(events: readonly LogEvent[]): Folded {
         break
     }
   }
+
+  f.adjusts = f.adjusts.filter((a) => !f.voided.has(a.eventId))
 
   const config = f.config
   if (config) {
@@ -187,10 +223,10 @@ export function undoTargets(f: Folded, events: readonly LogEvent[], cardId: stri
   if (!f.config) return []
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i] as LogEvent
-    if (e.body.t !== 'attempt' || e.body.cardId !== cardId || f.voided.has(e.id)) continue
+    if (e.body.t !== 'attempt' || e.body.cardId !== cardId || f.voided.has(e.id) || f.denied.has(e.id)) continue
     if (onlyWriter && e.writer !== onlyWriter) continue
     const { batch } = e.body
-    const group = batch ? events.filter((x) => x.body.t === 'attempt' && x.body.batch === batch && !f.voided.has(x.id)) : [e]
+    const group = batch ? events.filter((x) => x.body.t === 'attempt' && x.body.batch === batch && !f.voided.has(x.id) && !f.denied.has(x.id)) : [e]
     const targets = new Map<string, LogEvent>()
     for (const g of group) {
       targets.set(g.id, g)
