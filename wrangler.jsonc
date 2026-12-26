@@ -25,7 +25,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventRoom", "Account", "Directory", "PlayerIndex"] }],
   // Per address, per minute. A whole league can share one Wi-Fi address.
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "4127", "simple": { "limit": 600, "period": 60 } }],
-  // Test copies that Cloudflare makes for pull requests. Each gets its own empty storage, never the live data.
+  // Try-out copies Cloudflare builds for each pull request. Each gets its own empty storage, never the live scores.
   "previews": {
     "durable_objects": {
       "bindings": [
