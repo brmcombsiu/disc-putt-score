@@ -5,6 +5,7 @@ import { Icon, Sheet } from './components'
 import { CorrectSheet, Scorecard, type CellPick } from './Scorecard'
 import { SyncChip, type EventProps } from './Event'
 import { cue, freshTap, useWakeLock } from './feedback'
+import { useUnsaved } from './offline'
 import { back, go } from './router'
 
 export function Score({ live, snap, p, base, cardId, alert }: EventProps & { cardId: string; alert: ReactNode }) {
@@ -20,6 +21,7 @@ export function Score({ live, snap, p, base, cardId, alert }: EventProps & { car
   const card = p.cards.find((c) => c.id === cardId)
   const usual = card ? p.results.get(card.id) : undefined
   const jumped = !!prefer && usual?.next?.round === prefer.round && usual.next.unitId === prefer.unitId
+  useUnsaved(fault || jumped)
   const result = card && usual ? (jumped ? cardResult(p.folded, p.config, p.sides, card, prefer.playerId) : usual) : null
   const done = !!result?.done
   const wasDone = useRef(done)

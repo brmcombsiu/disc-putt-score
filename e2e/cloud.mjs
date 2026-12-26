@@ -29,7 +29,7 @@ export async function startCloud({ port = 0, bindings = {} } = {}) {
         // As Cloudflare does.
         if (new URL(req.url).pathname === '/index.html') return new Response(null, { status: 307, headers: { location: '/' } })
         try {
-          return new Response(await readFile(join(root, 'dist-cloud', normalize(path))), { headers: { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' } })
+          return new Response(await readFile(join(process.env.DIST ?? join(root, 'dist-cloud'), normalize(path))), { headers: { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' } })
         } catch {
           return new Response('Not found', { status: 404 })
         }

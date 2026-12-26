@@ -9,7 +9,7 @@ import { askFor } from './Play'
 import { today } from './Create'
 import { describeRules } from './describe'
 import { showDate } from './Home'
-import { useOfflineState } from './offline'
+import { checkForUpdate, useOfflineState } from './offline'
 import { go, type Route } from './router'
 
 export function Join({ route }: { route: Route }) {
@@ -62,6 +62,7 @@ export function Settings() {
   const { settings, events } = useLibrary()
   const offline = useOfflineState()
   const [busy, setBusy] = useState(false)
+  const [checking, setChecking] = useState(false)
   const set = (patch: Partial<typeof settings>) => attempt(saveSettings(patch))
   const open = async (file: File | undefined) => {
     if (!file) return
@@ -108,7 +109,10 @@ export function Settings() {
         <div className="grid"><Field label="Username"><input defaultValue={settings.turnUser} autoCapitalize="none" autoComplete="off" onBlur={(e) => set({ turnUser: e.target.value.trim() })} /></Field><Field label="Password"><input type="password" defaultValue={settings.turnPass} autoComplete="off" onBlur={(e) => set({ turnPass: e.target.value })} /></Field></div>
         <Field label="Introduction relays" hint="Leave empty for the built-in list. Every phone must use the same ones."><input defaultValue={settings.relays} placeholder="wss://relay.example.com" autoCapitalize="none" onBlur={(e) => set({ relays: e.target.value.trim() })} /></Field>
       </details>}
-      <p className="hint version">{APP_NAME} version {VERSION}</p>
+      <div className="version-row">
+        <p className="hint version">{APP_NAME} version {VERSION}</p>
+        {offline !== 'unsupported' && <button className="btn small" disabled={busy || checking} onClick={() => { setChecking(true); void checkForUpdate().then((text) => { if (text) say(text) }).finally(() => setChecking(false)) }}>{checking ? 'Checking…' : 'Check for updates'}</button>}
+      </div>
     </main>
   )
 }

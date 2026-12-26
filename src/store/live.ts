@@ -29,6 +29,14 @@ export interface LiveSnapshot {
 
 const MAX_LOG = 200_000
 
+/** Events with a save still running, or one that failed and needs another try. */
+const unsavedEvents = new Set<LiveEvent>()
+/** Waits for running saves. False if any scores exist only on screen. */
+export async function scoresSaved(): Promise<boolean> {
+  await Promise.all([...unsavedEvents].map((l) => l.settled()))
+  return unsavedEvents.size === 0
+}
+
 /** One open event: its log, its derived state, and its links to other devices. */
 export class LiveEvent implements Replica {
   private byId = new Map<string, LogEvent>()
@@ -42,6 +50,7 @@ export class LiveEvent implements Replica {
   private remote: SyncSession | null = null
   private saves: Promise<void> = Promise.resolve()
   private unsaved: LogEvent[] = []
+  private lastSave = 0
   private hiddenAt = 0
   private snap: LiveSnapshot
 
@@ -327,12 +336,15 @@ export class LiveEvent implements Replica {
 
   private save(events: LogEvent[]): void {
     this.unsaved.push(...events)
+    unsavedEvents.add(this)
+    const n = ++this.lastSave
     this.saves = this.saves.then(async () => {
       const batch = [...this.unsaved]
       const record = this.record
       try {
         await saveEntries(batch, record)
         this.unsaved = this.unsaved.filter((e) => !batch.includes(e))
+        if (n === this.lastSave) unsavedEvents.delete(this)
         noteEvent(record)
         if (this.snap.saveError) this.publish('')
       } catch (e) {
