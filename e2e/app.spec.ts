@@ -180,7 +180,7 @@ test('works offline, and recovers after another app clears its cache', async ({ 
   await page.goto('./#/events')
   await page.reload()
   await page.locator('.format-row').first().click()
-  await expect(page.locator('.card-row')).toContainText('%')
+  await expect(page.locator('.card-row')).toContainText('Station 1')
 })
 
 test('unknown paths on github.io land in the app', async ({ page }) => {

@@ -83,9 +83,8 @@ export function CheckInPage({ live, snap, p, base }: EventProps) {
         </section>
       )}
       <section aria-labelledby="h-in">
-        <h2 id="h-in">Checked in <span className="count">{people.length}</span></h2>
+        <div className="section-head"><h2 id="h-in">Checked in <span className="count">{people.length}</span></h2><button className="btn small" onClick={() => go(`${base}/manage?add=1`)}>Add players</button></div>
         {people.length ? list : <p className="empty">Nobody yet. Add names, or let people scan the code.</p>}
-        <div className="actions"><button className="btn" onClick={() => go(`${base}/manage?add=1`)}>Add players</button></div>
       </section>
       <button className="btn primary big" disabled={people.length < 1} onClick={() => setDealing(true)}>{matches ? 'Set up matches' : 'Deal cards'}</button>
       {snap.record.live && (

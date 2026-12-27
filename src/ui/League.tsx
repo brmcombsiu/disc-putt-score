@@ -24,9 +24,10 @@ export function Players() {
         const fresh = text.split(',').map((n) => n.trim().slice(0, 40)).filter((n) => n && !roster.some((p) => !p.archived && p.name.toLowerCase() === n.toLowerCase())).map(newPlayer)
         attempt(savePlayers(fresh))
         setText('')
-      }}><input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add names, separated by commas" aria-label="Add players" autoCapitalize="words" /><button className="btn" disabled={!text.trim()}>Add</button></form>
+      }}><input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add names" aria-label="Add players" autoCapitalize="words" /><button className="btn" disabled={!text.trim()}>Add</button></form>
+      {list.length > 0 ? <p className="hint">Tap a name to set a handicap or division. Use commas to add several at once.</p> : null}
       {!list.length && <p className="empty">Your regulars go here. They’ll be one tap away at check-in.</p>}
-      <div className="list">{list.map((p) => <button key={p.id} className="format-row slim" onClick={() => setEdit(p)}><span className="grow"><strong>{p.name}</strong></span><span className="hint">{[p.division, p.handicap ? `hcp ${p.handicap}` : ''].filter(Boolean).join(', ')}</span></button>)}</div>
+      <div className="list group">{list.map((p) => <button key={p.id} className="format-row slim" onClick={() => setEdit(p)}><span className="grow"><strong>{p.name}</strong></span><span className="hint">{[p.division, p.handicap ? `hcp ${p.handicap}` : ''].filter(Boolean).join(', ')}</span></button>)}</div>
       {edit && (
         <Sheet title={edit.name} onClose={() => setEdit(null)}>
           <Field label="Name"><input value={edit.name} maxLength={40} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
@@ -42,7 +43,7 @@ export function Players() {
 
 export function Events() {
   const { events } = useLibrary()
-  return <main className="page"><Header title="All events" parent="/" />{events.length ? <div className="list">{events.map((e) => <EventRow key={e.id} e={e} />)}</div> : <p className="empty">Events you start or join show up here.</p>}</main>
+  return <main className="page"><Header title="All events" parent="/" />{events.length ? <div className="list group">{events.map((e) => <EventRow key={e.id} e={e} />)}</div> : <p className="empty">Events you start or join show up here.</p>}</main>
 }
 
 const blankSeason = (): SavedSeason => ({ id: randomId(10), name: `${new Date().getFullYear()} season`, points: DEFAULT_SEASON_POINTS, participation: 1, bestOf: 0, createdAt: Date.now() })
@@ -81,7 +82,7 @@ export function SeasonPage({ route }: { route: Route }) {
         <section aria-labelledby="h-share">
           <h2 id="h-share">Share the standings</h2>
           <p>Anyone with the link can see them. They update when you make a night final. Only nights saved online are included.</p>
-          <button className="btn primary" disabled={busy} onClick={() => share(season)}>{busy ? 'Getting the link…' : 'Send season link'}</button>
+          <button className={`btn ${weeks.length ? 'primary' : ''}`} disabled={busy} onClick={() => share(season)}>{busy ? 'Getting the link…' : 'Send season link'}</button>
         </section>
       )}
       {!CLOUD && season && !inSeason.every((e) => e.scorerCode) && <p className="hint">Only nights opened on this phone are counted.</p>}

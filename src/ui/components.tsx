@@ -5,8 +5,11 @@ import { back } from './router'
 const PATHS = {
   back: 'M15 5l-7 7 7 7', close: 'M6 6l12 12M18 6L6 18', undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3', plus: 'M12 5v14M5 12h14',
   next: 'M9 5l7 7-7 7', out: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5',
+  cards: 'M4 8h12v12H4zM8 8V4h12v12h-4', board: 'M5 20v-6M12 20V5M19 20V10', share: 'M12 15V4M8 8l4-4 4 4M5 13v7h14v-7', manage: 'M4 8h8M16 8h4M4 16h4M12 16h8M14 6v4M10 14v4',
+  history: 'M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18', bell: 'M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4',
 } as const
-export const Icon = ({ name, size = 24 }: { name: keyof typeof PATHS; size?: number }) => (
+export type IconName = keyof typeof PATHS
+export const Icon = ({ name, size = 24 }: { name: IconName; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
 )
 
@@ -107,13 +110,18 @@ export function QR({ text, label }: { text: string; label: string }) {
 // ---- toast
 let toast: { text: string; key: number } | null = null
 const toastSubs = new Set<() => void>()
+let said = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 export function say(text: string): void {
   toast = { text, key: (toast?.key ?? 0) + 1 }
+  said = Date.now()
   toastSubs.forEach((f) => f())
   clearTimeout(timer)
-  timer = setTimeout(() => { toast = null; toastSubs.forEach((f) => f()) }, 4000)
+  timer = setTimeout(hush, 4000)
 }
+const hush = () => { clearTimeout(timer); toast = null; toastSubs.forEach((f) => f()) }
+// Old news shouldn't follow someone to the next screen; a message sent along with them should.
+addEventListener('hashchange', () => { if (Date.now() - said > 250) hush() })
 export function Toaster() {
   const t = useSyncExternalStore((f) => { toastSubs.add(f); return () => toastSubs.delete(f) }, () => toast)
   return <div className="toaster" role="status">{t && <div key={t.key} className="toast">{t.text}</div>}</div>

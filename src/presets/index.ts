@@ -145,8 +145,8 @@ const sweep: EventConfig = {
   ],
 }
 
-export const FEATURED: readonly EventConfig[] = [ladder, bowling, race, skins, stroke]
-export const MORE: readonly EventConfig[] = [twoRounds, doubles, sweep, matchPlay, medal18]
+export const FEATURED: readonly EventConfig[] = [twoRounds, ladder, bowling, race, skins]
+export const MORE: readonly EventConfig[] = [stroke, doubles, sweep, matchPlay, medal18]
 export const PARTY: readonly EventConfig[] = [putt, world, ring]
 export const PRESETS: readonly EventConfig[] = [...FEATURED, ...MORE, ...PARTY]
 
