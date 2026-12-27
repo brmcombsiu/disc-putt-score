@@ -6,7 +6,7 @@ import { NS } from '../config/site'
 import { needsBackup } from '../store/backup'
 import { removeClaim, saveClaim, useLibrary } from '../store/library'
 import type { Projection } from '../engine'
-import { attempt, Header, say, Sheet, Toggle } from './components'
+import { attempt, Header, Icon, say, Sheet, Toggle } from './components'
 import { showDate } from './Home'
 import { go, type Route } from './router'
 
@@ -89,7 +89,7 @@ export function You({ route }: { route: Route }) {
 
       {sheet === 'claim' && (
         <Sheet title="Which one is you?" onClose={() => setSheet('')}>
-          <div className="list">{roster.filter((r) => !claims.some((c) => c.id === r.id)).map((r) => <button key={r.id} className="format-row slim" onClick={() => { claim(r.id, r.name); setSheet('') }}><strong>{r.name}</strong></button>)}</div>
+          <div className="list group">{roster.filter((r) => !claims.some((c) => c.id === r.id)).map((r) => <button key={r.id} className="format-row slim" onClick={() => { claim(r.id, r.name); setSheet('') }}><strong>{r.name}</strong></button>)}</div>
         </Sheet>
       )}
       {sheet === 'out' && (
@@ -183,7 +183,7 @@ export function Follow({ p, eventId }: { p: Projection; eventId: string }) {
   }
   return (
     <>
-      <button className="btn" onClick={() => setOpen(true)}>Notify me</button>
+      <button className="btn quiet" onClick={() => setOpen(true)}><Icon name="bell" size={20} />Notify me when I’m up</button>
       {open && (
         <Sheet title="Who are you?" onClose={() => setOpen(false)}>
           {support !== 'ok' ? <p>{WHY[support]}</p> : (

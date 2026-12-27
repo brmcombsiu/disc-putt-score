@@ -7,7 +7,7 @@ import { randomId } from '../sync/codes'
 import { checkIn, DealSheet, fromAsk, ScoreAsks } from './CheckIn'
 import { PlayerPicker } from './Create'
 import { isSame, type Ask } from '../sync/ask'
-import { attempt, Choice, Field, NumberField, say, Sheet, Stepper, Toggle } from './components'
+import { attempt, Choice, Field, Icon, NumberField, say, Sheet, Stepper, Toggle } from './components'
 import type { EventProps } from './Event'
 import { go } from './router'
 import { canAdjust, PointsSheet } from './Points'
@@ -23,25 +23,24 @@ export function Manage({ live, snap, p, base, add }: EventProps & { add?: boolea
   const name = (id: string) => sideName(folded, p.sides.get(id))
   return (
     <>
-      <div className="list">
-        <button className="format-row" onClick={() => go(`${base}/finish`)}><span className="grow"><strong>{locked ? 'Results and payouts' : 'Finish'}</strong><span>Ties, payouts, final results.</span></span></button>
-        <button className="format-row" onClick={() => go(`${base}/review`)}><span className="grow"><strong>History</strong><span>Every score, correction and undo.</span></span></button>
-        {!locked && <button className="format-row" onClick={() => go(`${base}/rules`)}><span className="grow"><strong>Rules</strong><span>{config.name}. Changes re-score the whole event.</span></span></button>}
-        {isBracketable(config.contest) && !locked && <button className="format-row" onClick={() => setOpen({ kind: 'bracket' })}><span className="grow"><strong>Bracket</strong><span>{p.bracket ? 'Running. Tap to restart or remove it.' : 'Seed one from the standings or pools.'}</span></span></button>}
+      <div className="list group">
+        <button className="format-row" onClick={() => go(`${base}/finish`)}><span className="grow"><strong>{locked ? 'Results and payouts' : 'Finish'}</strong><span>Ties, payouts, final results.</span></span><Icon name="next" size={20} /></button>
+        <button className="format-row" onClick={() => go(`${base}/review`)}><span className="grow"><strong>History</strong><span>Every score, correction and undo.</span></span><Icon name="next" size={20} /></button>
+        {!locked && <button className="format-row" onClick={() => go(`${base}/rules`)}><span className="grow"><strong>Rules</strong><span>{config.name}. Changes re-score the whole event.</span></span><Icon name="next" size={20} /></button>}
+        {isBracketable(config.contest) && !locked && <button className="format-row" onClick={() => setOpen({ kind: 'bracket' })}><span className="grow"><strong>Bracket</strong><span>{p.bracket ? 'Running. Tap to restart or remove it.' : 'Seed one from the standings or pools.'}</span></span><Icon name="next" size={20} /></button>}
       </div>
 
       <ScoreAsks live={live} snap={snap} p={p} />
       <section aria-labelledby="m-players">
-        <h2 id="m-players">Players <span className="count">{folded.players.size}</span></h2>
-        <div className="list">{[...folded.players.values()].map((x) => <button key={x.id} className="format-row slim" disabled={locked} onClick={() => setOpen({ kind: 'player', id: x.id })}><span className="grow"><strong>{x.name}</strong></span><span className="hint">{x.status === 'withdrawn' ? 'Withdrawn' : [x.division, x.handicap ? `hcp ${x.handicap}` : ''].filter(Boolean).join(', ')}</span></button>)}</div>
-        {!locked && <button className="btn" onClick={() => setOpen({ kind: 'add' })}>Add players{snap.asks.length ? ` (${snap.asks.length} asking)` : ''}</button>}
+        <div className="section-head"><h2 id="m-players">Players <span className="count">{folded.players.size}</span></h2>{!locked && <button className="btn small" onClick={() => setOpen({ kind: 'add' })}>Add players{snap.asks.length ? ` (${snap.asks.length} asking)` : ''}</button>}</div>
+        <div className="list group">{[...folded.players.values()].map((x) => <button key={x.id} className="format-row slim" disabled={locked} onClick={() => setOpen({ kind: 'player', id: x.id })}><span className="grow"><strong>{x.name}</strong></span><span className="hint">{x.status === 'withdrawn' ? 'Withdrawn' : [x.division, x.handicap ? `hcp ${x.handicap}` : ''].filter(Boolean).join(', ')}</span></button>)}</div>
       </section>
 
       <section aria-labelledby="m-cards">
-        <h2 id="m-cards">{isBracketable(config.contest) ? 'Matches' : 'Cards'} <span className="count">{p.cards.length}</span></h2>
+        <div className="section-head"><h2 id="m-cards">{isBracketable(config.contest) ? 'Matches' : 'Cards'} <span className="count">{p.cards.length}</span></h2>{!locked && <button className="btn small" onClick={() => setOpen({ kind: 'card', id: null })}>{isBracketable(config.contest) ? 'New match' : 'New card'}</button>}</div>
         {p.unassigned.length > 0 && !p.bracket && <p className="note">Not on a card: {p.unassigned.map(name).join(', ')}</p>}
-        <div className="list">{p.cards.map((c) => <button key={c.id} className="format-row slim" disabled={locked} onClick={() => setOpen({ kind: 'card', id: c.id })}><span className="grow"><strong>{c.label}</strong><span>{c.sideIds.map(name).join(', ') || 'Empty'}</span></span></button>)}</div>
-        {!locked && <div className="actions"><button className="btn" onClick={() => setOpen({ kind: 'card', id: null })}>{isBracketable(config.contest) ? 'New match' : 'New card'}</button>{untouched(p) && folded.players.size > 0 && <button className="btn" onClick={() => setOpen({ kind: 'deal' })}>{p.cards.length || p.bracket ? 'Deal again' : 'Deal cards'}</button>}</div>}
+        <div className="list group">{p.cards.map((c) => <button key={c.id} className="format-row slim" disabled={locked} onClick={() => setOpen({ kind: 'card', id: c.id })}><span className="grow"><strong>{c.label}</strong><span>{c.sideIds.map(name).join(', ') || 'Empty'}</span></span></button>)}</div>
+        {!locked && untouched(p) && folded.players.size > 0 && <button className="btn quiet" onClick={() => setOpen({ kind: 'deal' })}>{p.cards.length || p.bracket ? 'Deal again' : 'Deal cards'}</button>}
       </section>
       <div className="actions">{!locked && <button className="btn" onClick={() => setOpen({ kind: 'note' })}>Add a note</button>}<button className="btn quiet danger" onClick={() => setOpen({ kind: 'delete' })}>Delete from this phone</button></div>
 

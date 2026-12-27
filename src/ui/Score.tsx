@@ -41,6 +41,8 @@ export function Score({ live, snap, p, base, cardId, alert }: EventProps & { car
   const name = (id: string) => p.folded.players.get(id)?.name ?? '?'
   const unit = turn ? config.structure.units.find((u) => u.id === turn.unitId) : undefined
   const attempts = (t: Turn) => Array.from({ length: t.attempt }, (_, attempt) => p.folded.attempts.get(slotKey(config, { cardId, playerId: t.playerId, round: t.round, unitId: t.unitId, attempt })))
+  /** What a side has thrown so far at the station being scored. */
+  const puttsHere = (playerIds: readonly string[]) => !turn ? [] : playerIds.flatMap((playerId) => Array.from({ length: turn.attemptsInUnit }, (_, attempt) => p.folded.attempts.get(slotKey(config, { cardId, playerId, round: turn.round, unitId: turn.unitId, attempt }))?.outcome).filter((o) => o !== undefined))
   const party = config.contest.kind === 'elimination' || config.contest.kind === 'progression'
   const sweepable = !!turn && !party && (config.scorer.kind === 'points' || config.scorer.kind === 'table') && turn.attemptsInUnit - turn.attempt > 1
   const left = turn ? turn.attemptsInUnit - turn.attempt : 0
@@ -81,7 +83,7 @@ export function Score({ live, snap, p, base, cardId, alert }: EventProps & { car
       <div className="score-info">
         {strip.length > 1 && (
           <div className="strip" aria-hidden="true">
-            {strip.map((s, i) => <span key={i} className={`${s.done ? 'done' : ''} ${turn && s.cell?.unitId === turn.unitId && s.cell.round === turn.round ? 'now' : ''}`} />)}
+            {strip.map((s, i) => <span key={i} className={`${s.done ? 'done' : ''} ${i && s.cell && s.cell.round !== strip[i - 1]?.cell?.round ? 'turn' : ''} ${turn && s.cell?.unitId === turn.unitId && s.cell.round === turn.round ? 'now' : ''}`} />)}
           </div>
         )}
         {turn ? (
@@ -121,6 +123,7 @@ export function Score({ live, snap, p, base, cardId, alert }: EventProps & { car
                 <button disabled={!turn || readOnly || !pick} onClick={() => { if (turn && pick) setPrefer({ playerId: pick, round: turn.round, unitId: turn.unitId }) }}>
                   <span className="grow">{sideName(p.folded, side)}</span>
                   {l.sub && !field && <span className="player-sub">{l.sub}</span>}
+                  {field && turn && turn.attemptsInUnit <= 6 && <span className="player-putts" aria-hidden="true">{puttsHere(side?.playerIds ?? []).map((outcome, i) => <span key={i} className={outcome} />)}</span>}
                   <span className="player-score">{l.display}</span>
                   <span className="sr">{current ? 'Putting now' : 'Score them next'}</span>
                 </button>

@@ -4,7 +4,7 @@ import { CLOUD } from '../config/site'
 import { isFieldContest, sideName, type Card, type CardResult, type Projection } from '../engine'
 import { getLibrary, useLibrary } from '../store/library'
 import { openEvent, useLive, type LiveEvent, type LiveSnapshot } from '../store/live'
-import { Header, say } from './components'
+import { Header, Icon, type IconName, say } from './components'
 import { Board } from './Board'
 import { CheckInPage, DealSheet, ScoreAsks } from './CheckIn'
 import { Finish } from './Finish'
@@ -79,11 +79,11 @@ function Loaded({ id, route }: { id: string; route: Route }) {
     return <FormatEditor initial={p.config} title="Change rules" saveLabel="Apply to this event" onClose={`${base}/manage`} note="Every score so far is re-scored with the new rules. The change is kept in the history." onSave={(config) => { live.append([{ t: 'config', config: { ...config, id: `custom-${randomId(8)}` }, reason: config.name }]); go(`${base}/board`, true) }} />
 
   const dealing = !p.cards.length && !p.bracket && !p.folded.finalized
-  const tabs = [['', 'Cards'], ['board', 'Board'], ['share', 'Share'], ...(snap.canScore ? [['manage', 'Manage']] : [['review', 'History']])] as const
+  const tabs: readonly (readonly [string, string, IconName])[] = [['', 'Cards', 'cards'], ['board', 'Board', 'board'], ['share', 'Share', 'share'], snap.canScore ? ['manage', 'Manage', 'manage'] : ['review', 'History', 'history']]
   const tab = page === 'finish' || (page === 'review' && snap.canScore) ? 'manage' : page
   return (
     <main className="page with-tabs">
-      <Header title={p.folded.meta.name} sub={[showDate(p.folded.meta.date), p.config.name, p.folded.finalized ? 'Final' : ''].filter(Boolean).join(', ')} parent="/" right={<SyncChip snap={snap} base={base} />} />
+      <Header title={p.folded.meta.name} sub={[p.folded.finalized ? 'Final' : '', showDate(p.folded.meta.date), p.config.name].filter(Boolean).join(' · ')} parent="/" right={<SyncChip snap={snap} base={base} />} />
       {alert}
       {p.folded.conflicts.length > 0 && page !== 'review' && (
         <button className="alert as-button" onClick={() => go(`${base}/review`)}>{p.folded.conflicts.length === 1 ? 'Two scorers disagree on a putt.' : `Scorers disagree on ${p.folded.conflicts.length} putts.`} <u>Review</u></button>
@@ -98,7 +98,7 @@ function Loaded({ id, route }: { id: string; route: Route }) {
       {page === 'review' && <Review {...props} />}
       {page === 'finish' && <Finish {...props} />}
       <nav className="tabs" aria-label="Event">
-        {tabs.map(([path, label]) => <button key={path} aria-current={tab === path ? 'page' : undefined} onClick={() => go(path ? `${base}/${path}` : base, true)}>{label}</button>)}
+        {tabs.map(([path, label, icon]) => <button key={path} aria-current={tab === path ? 'page' : undefined} onClick={() => go(path ? `${base}/${path}` : base, true)}><Icon name={icon} size={22} />{label}</button>)}
       </nav>
     </main>
   )
@@ -130,9 +130,11 @@ export const cardName = (p: Projection, c: Card) => c.sideIds.map((s) => sideNam
 
 export function CardRow({ p, card, r, base, mine }: { p: Projection; card: Card; r: CardResult; base: string; mine?: boolean }) {
   const field = isFieldContest(p.config.contest)
+  // Where to find them on the course says more than a percentage.
+  const where = r.next ? `${r.next.unitLabel}${p.config.structure.rounds > 1 ? `, round ${r.next.round + 1}` : ''}` : `${Math.round(r.progress * 100)}%`
   return (
     <button className="card-row" onClick={() => go(`${base}/score/${card.id}`)}>
-      <span className="card-row-top"><strong>{card.label}{mine && <span className="tag live">Yours to score</span>}</strong><span>{r.done ? 'Done' : r.started ? (field ? `${Math.round(r.progress * 100)}%` : r.headline) : 'Not started'}</span></span>
+      <span className="card-row-top"><strong>{card.label}{mine && <span className="tag live">Yours to score</span>}</strong><span>{r.done ? 'Done' : r.started ? (field ? where : r.headline) : 'Not started'}</span></span>
       <span className="card-row-names">{cardName(p, card) || 'Empty card'}</span>
       {r.done && !field && <span className="card-row-names">{r.headline}</span>}
       <span className="meter" aria-hidden="true"><span style={{ transform: `scaleX(${r.progress})` }} /></span>

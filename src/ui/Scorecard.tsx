@@ -22,6 +22,8 @@ export function Scorecard({ p, result, onPick }: { p: Projection; result: CardRe
   // Named rounds get a heading each; the rest keep "R1" on every line.
   const named = !!p.config.structure.roundNames?.some(Boolean) && isFieldContest(p.config.contest)
   const roundAt = (i: number | undefined) => (i === undefined ? undefined : result.lines.flatMap((l) => l.cells).find((x) => x.step === i)?.round)
+  /** A line's cells with putts in them, for the round that step `i` is in. */
+  const thrownIn = (l: CardResult['lines'][number], i: number) => l.cells.filter((c) => c.round === roundAt(i) && c.thrown)
   if (!used.length) return <p className="empty">No putts yet.</p>
   return (
     <div className="scroll-x">
@@ -39,6 +41,9 @@ export function Scorecard({ p, result, onPick }: { p: Projection; result: CardRe
                 return <td key={l.sideId} className={conflict ? 'conflict' : ''}>{c?.thrown ? (onPick ? <button onClick={() => onPick({ cardId: result.cardId, sideId: l.sideId, cell: c })} aria-label={`Correct ${label(i)}, ${c.text}`}>{c.text}</button> : c.text) : <span className="dim">·</span>}</td>
               })}
             </tr>
+            {named && roundAt(i) !== roundAt(used[at + 1]) && result.lines.some((l) => thrownIn(l, i).length) && (
+              <tr className="subtotal"><th scope="row">Round total</th>{result.lines.map((l) => <td key={l.sideId}>{thrownIn(l, i).length ? +thrownIn(l, i).reduce((sum, c) => sum + c.points, 0).toFixed(2) : <span className="dim">·</span>}</td>)}</tr>
+            )}
             </Fragment>
           ))}
         </tbody>

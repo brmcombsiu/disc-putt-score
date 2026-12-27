@@ -171,7 +171,6 @@ function Form({ route, prior }: { route: Route; prior?: Prior }) {
       <Header title={config.name} parent="/" />
       <div className="rules-summary">
         {describeRules(config).map((r) => <p key={r}>{r}</p>)}
-        <p className="hint">Play it your way: Change rules lets you set the distances, putts, points and more.</p>
         <div className="actions">
           <button className="btn small" onClick={() => go(`${here}&edit=1`)}>Change rules</button>
           {custom && !lib.formats.some((f) => JSON.stringify(f) === JSON.stringify(config)) && <button className="btn small" onClick={() => { setFormatName(config.name === found?.name ? `${config.name} (house rules)` : config.name); setSaving(true) }}>Save for next time</button>}
@@ -181,10 +180,9 @@ function Form({ route, prior }: { route: Route; prior?: Prior }) {
       </div>
 
       <section aria-labelledby="c-who">
-        <h2 id="c-who">Who’s here{players.length ? <span className="count"> {players.length}</span> : ''}</h2>
+        <div className="section-head"><h2 id="c-who">Who’s here{players.length ? <span className="count"> {players.length}</span> : ''}</h2>{picked.length > 0 && <button className="btn small quiet" onClick={() => setPicked([])}>Clear all</button>}</div>
         {prior && <p className="hint">Everyone who played {prior.name} last time is picked. Tap anyone who isn’t here.</p>}
         <PlayerPicker picked={picked} onChange={setPicked} extra={extra} />
-        {picked.length > 0 && <div className="actions"><button className="btn small quiet" onClick={() => setPicked([])}>Clear all</button></div>}
       </section>
 
       <section aria-labelledby="c-cards">

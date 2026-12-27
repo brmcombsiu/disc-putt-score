@@ -30,7 +30,7 @@ export function Finish({ live, snap, p, base }: EventProps) {
     <>
       <h2>{folded.finalized ? 'Final results' : 'Finish up'}</h2>
       {champion && <p className="champion">{name(champion)} <span>wins the bracket</span></p>}
-      <ol className="standings">{p.standings.slice(0, 60).map((s) => <li key={s.sideId}><div><span className="place">{placeText(s)}</span><span className="who"><span>{s.name}</span>{s.decidedBy && <span className="who-sub">{s.decidedBy}</span>}</span><span className="total">{s.display}</span></div></li>)}</ol>
+      <ol className="standings">{p.standings.slice(0, 60).map((s) => <li key={s.sideId} className={s.place === 1 && s.started && !s.withdrawn ? 'lead' : ''}><div><span className="place">{!s.started && !s.withdrawn ? '–' : placeText(s)}</span><span className="who"><span>{s.name}</span>{(s.decidedBy || (!s.started && !s.withdrawn)) && <span className="who-sub">{s.started || s.withdrawn ? s.decidedBy : 'no putts'}</span>}</span><span className="total">{s.display}</span></div></li>)}</ol>
 
       {p.openTies.length > 0 && canEdit && (
         <section aria-labelledby="h-ties">
@@ -54,6 +54,7 @@ export function Finish({ live, snap, p, base }: EventProps) {
         {canEdit && <button className="btn" onClick={() => setEditing(true)}>{payouts.length ? 'Change payouts' : 'Set up payouts'}</button>}
       </section>
 
+      {folded.meta.season && folded.finalized && <button className="btn primary big" onClick={() => go(`/season/${folded.meta.season?.id}`)}>Season standings</button>}
       <div className="actions">
         <button className="btn" onClick={() => go(`${base}/share`)}>Share results</button>
         <button className="btn" onClick={() => attempt(shareFile(fileName(folded.meta.name, 'csv'), csv(p), 'text/csv'))}>Export spreadsheet</button>
@@ -68,7 +69,6 @@ export function Finish({ live, snap, p, base }: EventProps) {
       )}
       {folded.finalized && folded.lateEntries > 0 && <p className="alert">{folded.lateEntries} {folded.lateEntries === 1 ? 'score' : 'scores'} arrived after results were made final. They’re included above; check nothing moved.</p>}
       {snap.canScore && folded.finalized && <button className="btn quiet" onClick={() => live.append([{ t: 'reopened', reason: '' }])}>Reopen for changes</button>}
-      {folded.meta.season && folded.finalized && <button className="btn" onClick={() => go(`/season/${folded.meta.season?.id}`)}>Season standings</button>}
 
       {checking && (
         <Sheet title="Check before it’s final" onClose={() => setChecking(false)}>
@@ -111,7 +111,7 @@ function PurseFields({ draft, entries, onChange }: { draft: Draft; entries: numb
   const { problem } = readDraft(draft)
   return (
     <>
-      <div className="grid"><NumberField label="Buy-in ($)" value={draft.buyIn} onChange={(buyIn) => onChange({ ...draft, buyIn })} /><NumberField label="Club keeps ($)" value={draft.fee} onChange={(fee) => onChange({ ...draft, fee })} /><NumberField label="Added ($)" value={draft.added} onChange={(added) => onChange({ ...draft, added })} /></div>
+      <div className="grid"><NumberField label="Buy-in ($)" value={draft.buyIn} onChange={(buyIn) => onChange({ ...draft, buyIn })} /><NumberField label="Club fee ($)" value={draft.fee} onChange={(fee) => onChange({ ...draft, fee })} /><NumberField label="Added ($)" value={draft.added} onChange={(added) => onChange({ ...draft, added })} /></div>
       <Field label="Percent by place" hint={`Suggested for ${entries}: ${suggestPercents(entries).join(', ')}`}><input inputMode="text" value={draft.text} onChange={(e) => onChange({ ...draft, text: e.target.value })} /></Field>
       {problem && <p className="alert">{problem}</p>}
     </>

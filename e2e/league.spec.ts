@@ -50,7 +50,10 @@ test('a league night the director’s way, then the same again next week', async
   await page.locator('.card-row').first().click()
   await expect(page.locator('.now-where')).toContainText('Round 1: Short putts')
   await tap(page, 'Sweep')
+  // What they just threw stays next to their name.
+  await expect(page.locator('.players li').first().locator('.player-putts .make')).toHaveCount(2)
   await page.getByRole('button', { name: 'Scorecard' }).click()
+  await expect(page.locator('.subtotal')).toHaveText('Round total2·')
   await page.getByRole('button', { name: 'Extra points or penalty' }).click()
   await looksRight(page, 'penalty')
   await page.getByLabel('Reason (optional)').fill('Step past the line')
