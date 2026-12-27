@@ -5,7 +5,7 @@ import type { EventProps } from './Event'
 import { say } from './components'
 
 type Filter = 'all' | 'changes'
-const isChange = (e: LogEvent) => e.body.t === 'void' || (e.body.t === 'attempt' && !!e.body.replaces?.length) || ['config', 'tiebreak', 'bracket-result', 'finalized', 'reopened', 'note'].includes(e.body.t)
+const isChange = (e: LogEvent) => e.body.t === 'void' || (e.body.t === 'attempt' && !!e.body.replaces?.length) || ['config', 'tiebreak', 'bracket-result', 'finalized', 'reopened', 'note', 'adjust', 'grant'].includes(e.body.t)
 
 export function Review({ live, snap, p }: EventProps) {
   const [filter, setFilter] = useState<Filter>('all')
@@ -44,9 +44,9 @@ export function Review({ live, snap, p }: EventProps) {
         </div>
         <ol className="history">
           {list.slice(0, show).map((e) => (
-            <li key={e.id} className={p.folded.voided.has(e.id) ? 'voided' : ''}>
+            <li key={e.id} className={p.folded.voided.has(e.id) || p.folded.denied.has(e.id) ? 'voided' : ''}>
               <span>{describeEntry(e, p, byId)}</span>
-              <span className="hint">{new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, {e.by}{p.folded.voided.has(e.id) ? ', undone' : ''}</span>
+              <span className="hint">{new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, {e.by}{p.folded.voided.has(e.id) ? ', undone' : ''}{p.folded.denied.has(e.id) ? ', not allowed so it doesn’t count' : ''}</span>
             </li>
           ))}
         </ol>

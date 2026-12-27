@@ -1,6 +1,6 @@
 import type { Attempt, Card, Cell, EventConfig, Side, SideLine, Turn } from '../types'
 import { slotKey, type Folded } from '../log'
-import { judge, maxAttempts, needsMore, round2, scoreLine, type Step } from '../scoring/units'
+import { distanceAt, judge, maxAttempts, needsMore, round2, scoreLine, type Step } from '../scoring/units'
 
 /** Everything a contest module needs to score one card. */
 export interface CardCtx {
@@ -108,6 +108,7 @@ export function nextInStep(ctx: CardCtx, step: Step, sides: Side[], prefer?: str
     pick = structure.turnOrder === 'attempt' ? open.find((o) => o.putts.length === fewest) : (open.find((o) => o.putts.length > 0) ?? open[0])
   }
   if (!pick) return null
+  const feet = distanceAt(step.unit, step.round)
   return {
     playerId: pick.playerId,
     sideId: pick.side.id,
@@ -116,7 +117,7 @@ export function nextInStep(ctx: CardCtx, step: Step, sides: Side[], prefer?: str
     attempt: pick.putts.length,
     attemptsInUnit: Math.max(maxAttempts(ctx.config, { ...step, lastOfRound: step.lastOfRound && !!pick.putts[0]?.made }), pick.putts.length + 1),
     unitLabel: step.unit.label,
-    ...(step.unit.distanceFt !== undefined ? { distanceFt: step.unit.distanceFt } : {}),
+    ...(feet !== undefined ? { distanceFt: feet } : {}),
   }
 }
 

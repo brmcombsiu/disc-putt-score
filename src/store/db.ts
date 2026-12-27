@@ -27,7 +27,9 @@ export interface EventRecord {
   /** Came from the account; the scores still have to be fetched. */
   needsLog?: boolean
   /** This phone's request to be added as a player. */
-  ask?: { id: string; name: string }
+  ask?: { id: string; name: string; pub?: string }
+  /** Secret half of the key this phone signs its owner's card with. Never leaves the phone. */
+  phoneKey?: string
   /** Requests the scorer on this phone chose to ignore. */
   ignored?: string[]
 }
@@ -39,6 +41,9 @@ export interface AccountState extends Profile { rev: number; expired?: boolean }
 export interface Dirty { kind: ItemKind; id: string; at: number; deleted?: boolean }
 
 export interface RosterPlayer { id: string; name: string; handicap: number; division?: string; archived?: boolean }
+
+/** A season as its organizer keeps it. `secret` signs changes to the public page and must never go into an event. */
+export interface SavedSeason extends SeasonConfig { secret?: string; createdAt?: number; removed?: string[] }
 
 export interface Settings {
   scorerName: string
@@ -64,7 +69,7 @@ interface Schema extends DBSchema {
   log: { key: string; value: LogEvent; indexes: { eventId: string } }
   roster: { key: string; value: RosterPlayer }
   formats: { key: string; value: EventConfig }
-  seasons: { key: string; value: SeasonConfig }
+  seasons: { key: string; value: SavedSeason }
   kv: { key: string; value: unknown }
   claims: { key: string; value: Claim }
   dirty: { key: string; value: Dirty }

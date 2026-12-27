@@ -22,7 +22,7 @@ export async function startCloud({ port = 0, bindings = {} } = {}) {
   const mf = new Miniflare(convertV4MiniflareOptions({
     port, host: '127.0.0.1', modules: true, script: outputFiles[0].text, compatibilityDate: '2026-12-01',
     bindings: { GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'test-secret', ...bindings },
-    durableObjects: Object.fromEntries([['ROOM', 'EventRoom'], ['ACCOUNT', 'Account'], ['DIRECTORY', 'Directory'], ['PLAYER', 'PlayerIndex']].map(([k, className]) => [k, { className, useSQLite: true }])),
+    durableObjects: Object.fromEntries([['ROOM', 'EventRoom'], ['ACCOUNT', 'Account'], ['DIRECTORY', 'Directory'], ['PLAYER', 'PlayerIndex'], ['SEASON', 'SeasonBook']].map(([k, className]) => [k, { className, useSQLite: true }])),
     serviceBindings: {
       ASSETS: async (req) => {
         const path = new URL(req.url).pathname.slice(1) || 'index.html'

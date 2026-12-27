@@ -63,6 +63,9 @@ export function FormatEditor({ initial, title, saveLabel, onSave, onClose, note 
   const k = c.contest
   const s = c.scorer
   const party = k.kind === 'elimination' || k.kind === 'progression'
+  const rounds = Array.from({ length: c.structure.rounds }, (_, r) => r)
+  const perRound = k.kind === 'total' && c.structure.rounds > 1
+  const split = perRound && !!c.structure.roundNames
   const fixedPutts = !party && (s.kind === 'points' || s.kind === 'table')
 
   return (
@@ -106,13 +109,15 @@ export function FormatEditor({ initial, title, saveLabel, onSave, onClose, note 
           <summary>Layout: {c.structure.units.length} {noun}{c.structure.units.length === 1 ? '' : 's'}</summary>
           <Stepper label={`Number of ${noun}s`} value={c.structure.units.length} min={1} max={36} onChange={setCount} />
           {k.kind !== 'race' && k.kind !== 'elimination' && <Stepper label={k.kind === 'progression' ? 'Laps' : 'Rounds'} value={c.structure.rounds} min={1} max={20} onChange={(rounds) => structure({ rounds })} />}
+          {perRound && <Toggle label="Each round has its own distances" hint="For example, short putts first, then long." checked={!!c.structure.roundNames} onChange={(on) => { const { roundNames: _, ...rest } = c.structure; up({ structure: on ? { ...rest, roundNames: rounds.map((r) => ['Short putts', 'Long putts'][r] ?? '') } : { ...rest, units: rest.units.map(({ roundFt: _ft, ...u }) => u) } }) }} />}
+          {split && <div className="grid">{rounds.map((r) => <Field key={r} label={`Round ${r + 1} name`}><input value={c.structure.roundNames?.[r] ?? ''} maxLength={40} placeholder={`Round ${r + 1}`} onChange={(e) => structure({ roundNames: rounds.map((i) => (i === r ? e.target.value : (c.structure.roundNames?.[i] ?? ''))) })} /></Field>)}</div>}
           <div className="units">
             {c.structure.units.map((u, i) => (
               <fieldset key={u.id} className="unit-edit">
                 <legend>{u.label}</legend>
                 <Field label="Name"><input value={u.label} maxLength={30} onChange={(e) => setUnit(i, { label: e.target.value })} /></Field>
                 <div className="grid">
-                  <NumberField label="Feet" value={u.distanceFt ?? NaN} onChange={(n) => setUnit(i, Number.isNaN(n) ? { distanceFt: undefined as never } : { distanceFt: n })} />
+                  {split ? rounds.map((r) => <NumberField key={r} label={`Feet, round ${r + 1}`} value={u.roundFt?.[r] ?? NaN} onChange={(n) => setUnit(i, { roundFt: rounds.map((j) => (j === r ? (Number.isNaN(n) ? null : n) : (u.roundFt?.[j] ?? null))) })} />) : <NumberField label="Feet" value={u.distanceFt ?? NaN} onChange={(n) => setUnit(i, Number.isNaN(n) ? { distanceFt: undefined as never } : { distanceFt: n })} />}
                   {!party && s.kind !== 'strokes' && <NumberField label="Multiplier" value={u.multiplier} onChange={(multiplier) => setUnit(i, { multiplier })} />}
                   {fixedPutts && <NumberField label="Putts" step="1" value={u.attempts} onChange={(attempts) => setUnit(i, { attempts })} />}
                   {s.kind === 'strokes' && !party && <NumberField label="Par" step="1" value={u.par ?? NaN} onChange={(n) => setUnit(i, Number.isNaN(n) ? { par: undefined as never } : { par: n })} />}

@@ -6,7 +6,7 @@ import { forgetOpenEvent, LiveEvent } from '../store/live'
 import { getLibrary, loadLibrary, noteEvent, saveFormat, savePlayers, saveSeason } from '../store/library'
 import { deriveKeys, fromB64, toB64, viewerCode } from './codes'
 import { isLogEvent, isSeason } from './guard'
-import { verifyEvent } from './signing'
+import { checkEntries, grantedIn } from './signing'
 
 const MAX_INFLATED = 60_000_000
 
@@ -93,14 +93,14 @@ export async function importFile(text: string): Promise<ImportResult> {
     const pub = fromB64(b.pub)
     const id = viewerCode(pub)
     const shaped = b.events.filter((e) => isLogEvent(e, id))
-    const ok = await Promise.all(shaped.map((e) => verifyEvent(e, pub)))
+    // Let the open copy finish writing before merging underneath it.
+    if (shaped.length) forgetOpenEvent(id)
+    const existing = await (await db()).get('events', id)
+    const have = await loadLog(id)
+    const ok = await checkEntries(shaped, pub, grantedIn(have))
     const good = shaped.filter((_, i) => ok[i])
     result.rejected += b.events.length - good.length
     if (!good.length) continue
-    // Let the open copy finish writing before merging underneath it.
-    forgetOpenEvent(id)
-    const existing = await (await db()).get('events', id)
-    const have = await loadLog(id)
     const known = new Set(have.map((e) => e.id))
     const fresh = good.filter((e) => !known.has(e.id))
     let scorerCode = existing?.scorerCode
@@ -145,7 +145,7 @@ export function csv(p: Projection): string {
   const lines = new Map([...p.results.values()].flatMap((r) => r.lines.map((l) => [l.sideId, l] as const)))
   const field = p.config.contest.kind === 'total'
   const heads = field ? Array.from({ length: p.config.structure.rounds }, (_, r) => p.config.structure.units.map((u) => ({ r, u }))).flat() : []
-  const rows: (string | number)[][] = [['Place', 'Name', 'Score', 'Detail', ...heads.map((h) => (p.config.structure.rounds > 1 ? `R${h.r + 1} ${h.u.label}` : h.u.label))]]
+  const rows: (string | number)[][] = [['Place', 'Name', 'Score', 'Detail', ...heads.map((h) => (p.config.structure.rounds > 1 ? `${p.config.structure.roundNames?.[h.r]?.trim() || `R${h.r + 1}`} ${h.u.label}` : h.u.label))]]
   for (const s of p.standings)
     rows.push([s.withdrawn ? 'WD' : s.place, s.name, field ? s.score : s.display, s.sub ?? '', ...heads.map((h) => { const c = lines.get(s.sideId)?.cells.find((x) => x.round === h.r && x.unitId === h.u.id); return c?.thrown ? c.points : '' })])
   return rows.map((r) => r.map(cell).join(',')).join('\r\n')

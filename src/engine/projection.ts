@@ -4,7 +4,7 @@ import { contests, isFieldContest } from './contest'
 import { makeCtx } from './contest/context'
 import { bracketPlaces, buildBracket, type Bracket } from './bracket'
 import { rankEntries, type Entry } from './ranking'
-import { fmt } from './scoring/units'
+import { distanceAt, fmt } from './scoring/units'
 
 export interface Projection {
   folded: Folded
@@ -129,7 +129,7 @@ function rank(f: Folded, config: EventConfig, sides: Map<string, Side>, cards: C
 
 export function playerStats(f: Folded, config: EventConfig): Map<string, PlayerStats> {
   const out = new Map<string, PlayerStats>()
-  const distance = new Map(config.structure.units.map((u) => [u.id, u.distanceFt]))
+  const units = new Map(config.structure.units.map((u) => [u.id, u]))
   const runs = new Map<string, number>()
   const order = new Map(config.structure.units.map((u, i) => [u.id, i]))
   const entries = [...f.heads.values()].flatMap((heads) => {
@@ -153,7 +153,7 @@ export function playerStats(f: Folded, config: EventConfig): Map<string, PlayerS
     const run = made ? (runs.get(b.playerId) ?? 0) + 1 : 0
     runs.set(b.playerId, run)
     s.bestStreak = Math.max(s.bestStreak, run)
-    const d = distance.get(b.unitId)
+    const d = distanceAt(units.get(b.unitId), b.round)
     if (d !== undefined) {
       const x = (s.byDistance[d] ??= { makes: 0, thrown: 0 })
       x.thrown++

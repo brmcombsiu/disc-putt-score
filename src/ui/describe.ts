@@ -1,5 +1,8 @@
 import type { EventConfig, LogEvent, Projection } from '../engine'
-import { sideName } from '../engine'
+import { distanceAt, sideName } from '../engine'
+
+/** "Round 2: Long putts", or just "Round 2". */
+export const roundName = (c: EventConfig, r: number) => { const n = c.structure.roundNames?.[r]?.trim(); return n ? `Round ${r + 1}: ${n}` : `Round ${r + 1}` }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 
@@ -9,7 +12,7 @@ export function describeRules(c: EventConfig): string[] {
   const { units, rounds, unitName } = c.structure
   const k = c.contest
   const s = c.scorer
-  const ds = [...new Set(units.flatMap((u) => u.distanceFt ?? []))].sort((a, b) => a - b)
+  const ds = [...new Set(units.flatMap((u) => Array.from({ length: rounds }, (_, r) => distanceAt(u, r) ?? [])).flat())].sort((a, b) => a - b)
   const dist = ds.length ? (ds.length === 1 ? ` from ${ds[0]} ft` : ` from ${ds[0]} to ${ds[ds.length - 1]} ft`) : ''
   if (k.kind === 'elimination') out.push(k.style === 'caller' ? `Match the caller’s make or take a letter. ${k.letters} and you’re out.` : `Miss when someone else makes it and you lose a life. ${plural(k.letters.length, 'life').replace('lifes', 'lives')} each${dist}.`)
   else if (k.kind === 'progression') out.push(`${plural(units.length * rounds, unitName)}${dist}, ${plural(k.puttsPerTurn, 'putt')} per turn. ${k.continueOnMake ? 'Keep going while you make them. ' : ''}${{ stay: 'Miss and you stay put.', 'back-one': 'Miss them all and go back one.', restart: 'Miss them all and start over.' }[k.onMiss]}`)
@@ -17,6 +20,7 @@ export function describeRules(c: EventConfig): string[] {
     const putts = [...new Set(units.map((u) => u.attempts))]
     const each = s.kind === 'points' || s.kind === 'table' ? `, ${putts.length === 1 ? plural(putts[0] ?? 1, 'putt') : 'varied putts'} each` : ''
     out.push(k.kind === 'race' ? `First to ${k.target}${each}${dist}.` : `${plural(units.length, unitName)}${rounds > 1 ? ` × ${rounds} rounds` : ''}${each}${dist}.`)
+    if (rounds > 1 && c.structure.roundNames?.some(Boolean)) out.push(`${Array.from({ length: rounds }, (_, r) => roundName(c, r)).join(', then ')}.`)
   }
   if (k.kind !== 'elimination' && k.kind !== 'progression') {
     if (s.kind === 'points') {
@@ -58,6 +62,8 @@ export function describeEntry(e: LogEvent, p: Projection, byId: ReadonlyMap<stri
       const unit = p.config.structure.units.find((u) => u.id === b.unitId)?.label ?? `${b.unitId === 'turn' ? 'Turn' : 'Shot'} ${b.round + 1}`
       return `${who(b.playerId)}: ${unit}, putt ${b.attempt + 1}, ${OUTCOME[b.outcome]}${b.fault ? ' with foot fault' : ''}${b.replaces?.length ? ' (correction)' : ''}${b.reason ? `. ${b.reason}` : ''}`
     }
+    case 'adjust': return `${who(b.playerId)}: ${b.points > 0 ? '+' : ''}${b.points}${b.reason ? ` for ${b.reason}` : ''}`
+    case 'grant': return b.off ? `${who(b.playerId)}’s phone can no longer score` : `${who(b.playerId)}’s phone can score their own card`
     case 'void': {
       const first = byId.get(b.targets[0] ?? '')
       return `Undid ${b.targets.length > 1 ? `${b.targets.length} entries` : first ? describeEntry(first, p, new Map()) : 'an entry'}${b.reason ? `. ${b.reason}` : ''}`

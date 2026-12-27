@@ -10,6 +10,8 @@ export function sideHandicap(ctx: CardCtx, playerIds: string[]): number {
   return round2((shared * handicapPercent) / 100)
 }
 
+const withExtra = (text: string, extra: number) => (extra ? [text, `${extra > 0 ? '+' : ''}${fmt(extra)} adjusted`].filter(Boolean).join(', ') : text)
+
 /** Everyone plays the full layout; totals decide it. */
 export function totalContest(ctx: CardCtx, prefer?: string): CardResult {
   const { config, card } = ctx
@@ -23,14 +25,16 @@ export function totalContest(ctx: CardCtx, prefer?: string): CardResult {
     const counted = strokes ? cells.filter((c) => c.complete) : cells
     const gross = counted.reduce((a, c) => a + c.points, 0)
     const hcp = sideHandicap(ctx, side.playerIds)
+    const extra = round2(ctx.f.adjusts.reduce((a, x) => a + (side.playerIds.includes(x.playerId) ? x.points : 0), 0))
+    const more = extra ? { extra } : {}
     if (strokes) {
       const people = (c: Cell) => (config.sides.combine === 'sum' ? (c.players ?? 1) : 1)
       const par = hasPar ? counted.reduce((a, c) => a + (steps[c.step]?.unit.par ?? 0) * people(c), 0) : 0
-      const score = round2(gross - par - hcp)
-      return { sideId: side.id, score, display: hasPar ? fmtToPar(score) : fmt(score), sub: hcp ? `${fmt(gross)} gross, ${fmt(hcp)} hcp` : hasPar ? `${fmt(gross)} putts` : '', cells, complete }
+      const score = round2(gross - par - hcp + extra)
+      return { sideId: side.id, score, display: hasPar ? fmtToPar(score) : fmt(score), sub: withExtra(hcp ? `${fmt(gross)} gross, ${fmt(hcp)} hcp` : hasPar ? `${fmt(gross)} putts` : '', extra), cells, complete, ...more }
     }
-    const score = round2(gross + hcp)
-    return { sideId: side.id, score, display: fmt(score), sub: hcp ? `${fmt(gross)} + ${fmt(hcp)} hcp` : '', cells, complete }
+    const score = round2(gross + hcp + extra)
+    return { sideId: side.id, score, display: fmt(score), sub: withExtra(hcp ? `${fmt(gross)} + ${fmt(hcp)} hcp` : '', extra), cells, complete, ...more }
   })
 
   let next: Turn | null = null

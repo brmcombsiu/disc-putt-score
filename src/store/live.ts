@@ -4,7 +4,7 @@ import { compareEvents, project, slotKey, undoTargets, versionVector, type Attem
 import { deriveKeys, fromB64, newScorerCode, randomId, toB64, viewerCode, type Keys } from '../sync/codes'
 import { isLogEvent } from '../sync/guard'
 import { eraseText } from '../cloud/types'
-import { signEvent, signText, verifyEvent } from '../sync/signing'
+import { checkEntries, grantedIn, newPhoneKey, phoneKeys, signEvent, signText } from '../sync/signing'
 import type { SyncAdapter } from '../sync/adapter'
 import { isSame, type Ask } from '../sync/ask'
 import { SyncSession, type Replica, type SyncStatus } from '../sync/protocol'
@@ -18,16 +18,29 @@ export interface LiveSnapshot {
   record: EventRecord
   events: readonly LogEvent[]
   projection: Projection | null
+  /** May run the event: score anything, add people, finish. */
   canScore: boolean
+  /** Cards this phone may score because its owner is on them. */
+  myCards: ReadonlySet<string>
+  /** The player this phone may score for. */
+  me: string | null
   /** Entries made here that no other device has confirmed. */
   pending: number
   sync: SyncStatus | null
   /** Others who want to play and aren't in the event yet. */
   asks: Ask[]
+  /** Players in the event whose phones ask to score their own card. */
+  scoreAsks: { ask: Ask; pub: string; playerId: string }[]
   saveError: string
 }
 
 const MAX_LOG = 200_000
+
+/** Adds this phone's key to a request to play, so the scorer can let it score its owner's card. */
+function withPhoneKey(ask: Ask, old?: string): Pick<EventRecord, 'ask' | 'phoneKey'> {
+  const phoneKey = old ?? newPhoneKey()
+  return { phoneKey, ask: { id: ask.id, name: ask.name, pub: toB64(phoneKeys(phoneKey).pub) } }
+}
 
 /** Events with a save still running, or one that failed and needs another try. */
 const unsavedEvents = new Set<LiveEvent>()
@@ -46,6 +59,10 @@ export class LiveEvent implements Replica {
   private seq = 0
   private lamport = 0
   private keys: Keys | null = null
+  /** This phone's own key, once its owner has asked to play. */
+  private phone: Keys | null = null
+  /** Every player's phone ever let in, even if later shut out: the replay decides what counts. */
+  private granted: Set<string>
   private sessions: SyncSession[] = []
   private remote: SyncSession | null = null
   private saves: Promise<void> = Promise.resolve()
@@ -56,6 +73,8 @@ export class LiveEvent implements Replica {
 
   private constructor(private record: EventRecord, events: LogEvent[], private now: () => number) {
     for (const e of events) this.byId.set(e.id, e)
+    this.granted = new Set(grantedIn(events))
+    this.phone = record.phoneKey ? phoneKeys(record.phoneKey) : null
     this.resort()
     this.snap = this.build('')
   }
@@ -93,11 +112,13 @@ export class LiveEvent implements Replica {
   // ---- writing
   /** Applies at once, then saves. The save is queued so entries land in order. */
   append(bodies: EventBody[]): LogEvent[] {
-    if (!this.keys) throw new Error('This phone can only watch. Ask for the scorer code to enter scores.')
-    const keys = this.keys
+    const own = !this.keys && this.snap.myCards.size ? this.phone : null
+    const keys = this.keys ?? own
+    if (!keys) throw new Error('This phone can only watch. Ask for the scorer code to enter scores.')
+    const as = own ? { key: toB64(own.pub) } : {}
     const by = getLibrary().settings.scorerName || 'Scorer'
     const events = bodies.map((body) =>
-      signEvent({ id: `${this.writer}-${++this.seq}`, eventId: this.record.id, writer: this.writer, seq: this.seq, lamport: ++this.lamport, at: this.now(), by, body: JSON.parse(JSON.stringify(body)) as EventBody }, keys),
+      signEvent({ id: `${this.writer}-${++this.seq}`, eventId: this.record.id, writer: this.writer, seq: this.seq, lamport: ++this.lamport, at: this.now(), by, body: JSON.parse(JSON.stringify(body)) as EventBody, ...as }, keys),
     )
     if (!this.record.writers.includes(this.writer)) this.record = { ...this.record, writers: [...this.record.writers, this.writer] }
     this.add(events)
@@ -141,12 +162,18 @@ export class LiveEvent implements Replica {
     return versionVector(unsaved.size ? this.sorted.filter((e) => !unsaved.has(e)) : this.sorted)
   }
   pub = () => this.record.pub
-  identity = () => ({ name: getLibrary().settings.scorerName || (this.keys ? 'Scorer' : 'Viewer'), role: this.keys ? ('scorer' as const) : ('viewer' as const), ...(this.record.ask && !this.has(this.record.ask) ? { ask: this.record.ask } : {}) })
+  identity = () => {
+    const { ask } = this.record
+    const can = !!this.keys || !!this.snap.me
+    const send = ask && (!this.has(ask) || (ask.pub && !can)) ? { ask: can ? { id: ask.id, name: ask.name } : ask } : {}
+    return { name: getLibrary().settings.scorerName || (can ? 'Scorer' : 'Viewer'), role: can ? ('scorer' as const) : ('viewer' as const), ...send }
+  }
   private has = (a: Ask) => [...(this.snap.projection?.folded.players.values() ?? [])].some((x) => isSame(a, x))
 
   /** Asks the scorer to add this phone's owner as a player. Kept until it can be sent. */
   askToPlay(ask: Ask): void {
-    this.record = { ...this.record, ask }
+    this.record = { ...this.record, ...(this.keys ? { ask } : withPhoneKey(ask, this.record.phoneKey)) }
+    this.phone = this.record.phoneKey ? phoneKeys(this.record.phoneKey) : null
     this.save([])
     this.publish()
     for (const s of this.sessions) s.hello()
@@ -173,9 +200,9 @@ export class LiveEvent implements Replica {
     if (!this.record.pub || this.byId.size > MAX_LOG) return []
     const pub = fromB64(this.record.pub)
     const fresh = list.filter((x): x is LogEvent => isLogEvent(x, this.record.id) && !this.byId.has(x.id))
-    const ok = await Promise.all(fresh.map((e) => verifyEvent(e, pub)))
+    const ok = await checkEntries(fresh, pub, this.granted)
     const seen = new Set<string>()
-    const good = fresh.filter((e, i) => ok[i] && !this.byId.has(e.id) && !seen.has(e.id) && seen.add(e.id)).map(({ id, eventId, writer, seq, lamport, at, by, body, sig }) => ({ id, eventId, writer, seq, lamport, at, by, body, ...(sig ? { sig } : {}) }))
+    const good = fresh.filter((e, i) => ok[i] && !this.byId.has(e.id) && !seen.has(e.id) && seen.add(e.id)).map(({ id, eventId, writer, seq, lamport, at, by, body, key, sig }) => ({ id, eventId, writer, seq, lamport, at, by, body, ...(key ? { key } : {}), ...(sig ? { sig } : {}) }))
     if (good.length) this.add(good)
     await this.saves
     return good
@@ -308,18 +335,25 @@ export class LiveEvent implements Replica {
 
   // ---- internals
   private add(events: LogEvent[]): void {
+    for (const k of grantedIn(events)) this.granted.add(k)
+    const { me } = this.snap
     for (const e of events) {
       this.byId.set(e.id, e)
       this.lamport = Math.max(this.lamport, e.lamport)
     }
     this.resort()
     this.publish()
+    // Let in or shut out: the others need to know whether this phone still asks.
+    if (this.snap.me !== me) for (const x of this.sessions) x.hello()
     this.record = { ...this.record, ...this.summary(), total: this.sorted.length, updatedAt: this.now() }
     this.save(events)
     this.publish()
     const season = this.snap.projection?.folded.meta.season
     const lib = getLibrary()
-    if (season && lib.ready && !lib.seasons.some((s) => s.id === season.id)) void saveSeason(season).catch(() => undefined)
+    if (!season || !lib.ready) return
+    const mine = lib.seasons.find((s) => s.id === season.id)
+    // Seasons shared after this phone first saw them gain their public page here.
+    if (!mine || (!mine.secret && !mine.link && season.link)) void saveSeason(season).catch(() => undefined)
   }
 
   private summary(): Partial<EventRecord> {
@@ -363,8 +397,16 @@ export class LiveEvent implements Replica {
     const projection = same ? this.snap.projection : project(this.sorted)
     const players = [...(projection?.folded.players.values() ?? [])]
     const { ask, ignored } = this.record
+    const grants = projection?.folded.grants
+    const me = (this.phone && grants?.get(toB64(this.phone.pub))) ?? null
+    const onCard = (sideIds: string[]) => !!me && sideIds.some((s) => projection?.sides.get(s)?.playerIds.includes(me))
+    const myCards = new Set(me ? projection?.cards.filter((c) => onCard(c.sideIds)).map((c) => c.id) : [])
+    const scoreAsks = (this.remote?.status.asks ?? []).flatMap((a) => {
+      const who = a.pub && a.id !== ask?.id && !grants?.has(a.pub) && !ignored?.includes(a.pub) ? (players.find((x) => x.id === a.id) ?? players.find((x) => isSame(a, x))) : undefined
+      return who && a.pub ? [{ ask: a, pub: a.pub, playerId: who.id }] : []
+    })
     const asks = (this.remote?.status.asks ?? []).filter((a) => a.id !== ask?.id && !ignored?.includes(a.id) && !players.some((x) => isSame(a, x)))
-    return { record: this.record, events: this.sorted, projection, asks, canScore: !!this.keys, pending, sync: this.remote?.status ?? null, saveError }
+    return { record: this.record, events: this.sorted, projection, asks, scoreAsks, me, myCards, canScore: !!this.keys, pending, sync: this.remote?.status ?? null, saveError }
   }
 
   private publish(saveError = this.snap.saveError): void {
@@ -422,13 +464,13 @@ export async function joinEvent(role: 'S' | 'V', code: string, ask?: Ask): Promi
       if (ask) l.askToPlay(ask)
       return id
     }
-    const next: EventRecord = { ...existing, live: true, ...(ask ? { ask } : {}), ...(keys ? { scorerCode: code, pub: toB64(keys.pub) } : {}) }
+    const next: EventRecord = { ...existing, live: true, ...(ask ? (keys ? { ask } : withPhoneKey(ask, existing.phoneKey)) : {}), ...(keys ? { scorerCode: code, pub: toB64(keys.pub) } : {}) }
     await saveEntries([], next)
     noteEvent(next)
     return id
   }
   const record: EventRecord = {
-    id, pub: keys ? toB64(keys.pub) : '', ...(keys ? { scorerCode: code } : {}), ...(ask ? { ask } : {}), name: 'Joining…', date: '', kind: 'casual', format: '', finalized: false, live: true, updatedAt: Date.now(), writers: [], delivered: {},
+    id, pub: keys ? toB64(keys.pub) : '', ...(keys ? { scorerCode: code } : {}), ...(ask ? (keys ? { ask } : withPhoneKey(ask)) : {}), name: 'Joining…', date: '', kind: 'casual', format: '', finalized: false, live: true, updatedAt: Date.now(), writers: [], delivered: {},
   }
   await saveEntries([], record)
   noteEvent(record)

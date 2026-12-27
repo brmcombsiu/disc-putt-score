@@ -1,16 +1,7 @@
-import { dealCards, drawTeams, isBracketable, isFieldContest, roundRobin, shuffle, snakePools, type Card, type EventBody, type EventConfig, type Player, type Rng, type Side } from '../engine'
+import { dealCards, drawTeams, isBracketable, isFieldContest, roundRobin, shuffle, snakePools, type Card, type CardSetup, type EventBody, type EventConfig, type Player, type Projection, type Rng, type Side } from '../engine'
 
-export type Matchups = 'pairs' | 'everyone' | 'pools' | 'single' | 'double'
-
-export interface SetupOptions {
-  perCard: number
-  order: 'random' | 'listed'
-  /** Shotgun start: each card begins at a different station. */
-  spread: boolean
-  teams: 'random' | 'seeded' | 'listed'
-  matchups: Matchups
-  pools: number
-}
+export type Matchups = CardSetup['matchups']
+export type SetupOptions = CardSetup
 
 export const DEFAULT_SETUP: SetupOptions = { perCard: 4, order: 'random', spread: false, teams: 'random', matchups: 'pairs', pools: 2 }
 
@@ -66,6 +57,59 @@ export function buildSetup(config: EventConfig, players: Player[], o: SetupOptio
   hands.forEach((hand, i) => bodies.push(card(hand, i, { startUnit: spread ? i % config.structure.units.length : 0 })))
   if (!players.length) problems.push('Add at least one player.')
   return { bodies, problems }
+}
+
+/** Deals cards for everyone already checked in, replacing any cards dealt before. */
+export function redeal(p: Projection, o: SetupOptions, id: () => string, rng: Rng): { bodies: EventBody[]; problems: string[] } {
+  const players = [...p.folded.players.values()].filter((x) => x.status === 'active')
+  const { bodies, problems } = buildSetup(p.config, players, o, id, rng)
+  return {
+    problems,
+    bodies: [
+      ...p.cards.map((c): EventBody => ({ t: 'card-removed', cardId: c.id })),
+      ...[...p.folded.sides.keys()].map((sideId): EventBody => ({ t: 'side-removed', sideId })),
+      { t: 'meta', patch: { setup: o } },
+      ...bodies.filter((b) => b.t !== 'player'),
+    ],
+  }
+}
+
+/** Where a late arrival should go: a card that hasn't started and has room, else the smallest that hasn't started, else the smallest. */
+export function bestCard(p: Projection, cards: readonly Card[], perCard = p.folded.meta.setup?.perCard ?? DEFAULT_SETUP.perCard): Card | undefined {
+  const rank = (c: Card) => { const fresh = !p.results.get(c.id)?.started; return fresh && c.sideIds.length < perCard ? 0 : fresh ? 1 : 2 }
+  return cards.filter((c) => !c.closed).sort((a, b) => rank(a) - rank(b) || a.sideIds.length - b.sideIds.length)[0]
+}
+
+/** Nothing scored yet, so cards can still be dealt over. */
+export const untouched = (p: Projection) => !p.folded.finalized && !p.folded.attempts.size && !p.folded.bracketResults.size
+
+/** 'auto' picks a card, 'later' leaves them off, 'new' starts one; anything else is a card's ID. */
+export type Where = 'auto' | 'later' | 'new' | (string & {})
+
+/** Log entries that check people in and put them on a card. */
+export function admit(p: Projection, players: Player[], where: Where, id: () => string): EventBody[] {
+  const bodies: EventBody[] = players.map((player) => ({ t: 'player', player }))
+  const { size } = p.config.sides
+  let sideIds = players.map((x) => x.id)
+  if (size > 1) {
+    const sides = dealTeams(sideIds, size).map((playerIds): Side => ({ id: id(), playerIds, name: names(playerIds, players) }))
+    bodies.push(...sides.map((side): EventBody => ({ t: 'side', side })))
+    sideIds = sides.map((s) => s.id)
+  }
+  if (!sideIds.length || where === 'later' || !isFieldContest(p.config.contest)) return bodies
+  if (where === 'new') {
+    const n = Math.max(p.cards.length, ...p.cards.map((c) => Number(/^Card (\d+)$/.exec(c.label)?.[1] ?? 0)))
+    return [...bodies, { t: 'card', card: { id: id(), label: `Card ${n + 1}`, sideIds, startUnit: 0 } }]
+  }
+  const cards = p.cards.map((c) => ({ ...c, sideIds: [...c.sideIds] }))
+  const touched = new Set<Card>()
+  for (const s of sideIds) {
+    const c = where === 'auto' ? bestCard(p, cards) : cards.find((x) => x.id === where)
+    if (!c) break
+    c.sideIds.push(s)
+    touched.add(c)
+  }
+  return [...bodies, ...[...touched].map((card): EventBody => ({ t: 'card', card }))]
 }
 
 const dealTeams = (ids: string[], size: number) => Array.from({ length: Math.ceil(ids.length / size) }, (_, i) => ids.slice(i * size, i * size + size))

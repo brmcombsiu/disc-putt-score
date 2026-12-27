@@ -2,7 +2,7 @@ import { APP_NAME, CLOUD, PRACTICE_APP, VERSION } from '../config/site'
 import type { EventConfig } from '../engine'
 import { FEATURED, MORE, PARTY } from '../presets'
 import type { EventRecord } from '../store/db'
-import { useLibrary } from '../store/library'
+import { currentSeason, useLibrary } from '../store/library'
 import { Icon } from './components'
 import { go } from './router'
 
@@ -32,7 +32,8 @@ export function EventRow({ e }: { e: EventRecord }) {
 export function Home() {
   const { events, formats, seasons, error, account, claims } = useLibrary()
   const open = events.filter((e) => !e.finalized)
-  const season = seasons[0]
+  const season = currentSeason({ seasons, events })
+  const last = events.filter((e) => e.kind === 'league' && e.scorerCode && !e.needsLog).sort((a, b) => b.date.localeCompare(a.date))[0]
   return (
     <main className="page home">
       <header className="masthead">
@@ -69,6 +70,7 @@ export function Home() {
       <section aria-labelledby="h-start">
         <h2 id="h-start">Start tonight’s league</h2>
         <p className="hint">Every game here is customizable, party games too. Pick one, then tap Change rules to set your own distances, putts and points.</p>
+        {last && <button className="format-row" onClick={() => go(`/new/again?as=league&from=${last.id}`)}><span className="grow"><strong>Repeat {last.name}</strong><span>Same players, rules and cards as {showDate(last.date)}. Change anything first.</span></span><Icon name="next" size={20} /></button>}
         <div className="featured">
           {FEATURED.map((c, i) => (
             <button key={c.id} className={`feature f${i}`} onClick={() => go(`/new/${c.id}?as=league`)}>

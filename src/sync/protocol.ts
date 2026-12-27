@@ -132,7 +132,7 @@ export class SyncSession {
       const before = this.peers.get(from)
       const ask = readAsk(h.ask)
       this.peers.set(from, { id: from, name: String(h.name ?? '').slice(0, 40) || 'Someone', role: h.role === 'scorer' ? 'scorer' : 'viewer', ...(ask ? { ask } : {}) })
-      if (!before || before.ask?.id !== ask?.id || before.ask?.name !== ask?.name) this.refresh()
+      if (!before || before.ask?.id !== ask?.id || before.ask?.name !== ask?.name || before.ask?.pub !== ask?.pub) this.refresh()
       const theirs = h.vv
       this.held = { ...theirs }
       if (this.adapter.remote) this.replica.delivered(theirs, this.cloud)

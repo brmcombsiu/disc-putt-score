@@ -1,3 +1,4 @@
+import { distanceAt } from './scoring/units'
 import type { CardResult, Cell, EventConfig, SideLine, Standing, Tiebreaker } from './types'
 
 export interface Entry {
@@ -39,9 +40,10 @@ const metrics: Record<Tiebreaker, Metric> = {
     return [...e.cells].sort((a, b) => b.round - a.round || (order.get(b.unitId) ?? 0) - (order.get(a.unitId) ?? 0)).map((c) => sign * c.points)
   },
   'longest-distance': (e, _g, { config }) => {
-    const dist = new Map(config.structure.units.map((u) => [u.id, u.distanceFt ?? 0]))
-    const all = [...new Set(dist.values())].sort((a, b) => b - a)
-    return all.map((d) => e.cells.filter((c) => dist.get(c.unitId) === d).reduce((a, c) => a + c.makes, 0))
+    const units = new Map(config.structure.units.map((u) => [u.id, u]))
+    const feet = (unitId: string, round: number) => distanceAt(units.get(unitId), round) ?? 0
+    const all = [...new Set(config.structure.units.flatMap((u) => Array.from({ length: config.structure.rounds }, (_, r) => feet(u.id, r))))].sort((a, b) => b - a)
+    return all.map((d) => e.cells.filter((c) => feet(c.unitId, c.round) === d).reduce((a, c) => a + c.makes, 0))
   },
   'most-makes': (e) => [e.cells.reduce((a, c) => a + c.makes, 0)],
   'first-putts': (e, _g, info) => [info.firstPutts(e.sideId)],
@@ -77,6 +79,8 @@ const metrics: Record<Tiebreaker, Metric> = {
     return [sign * Math.round(diff * 100) / 100]
   },
 }
+
+const hasPutted = (e: Entry) => e.thru > 0 || e.cells.some((c) => c.thrown > 0)
 
 function compareVec(a: number[], b: number[]): number {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -122,7 +126,8 @@ function refine(group: Entry[], breakers: Tiebreaker[], info: RankInfo, manual: 
 export function rankEntries(entries: Entry[], info: RankInfo, opts: { finalized: boolean; manual: string[][]; breakTies: boolean }): Standing[] {
   const low = info.config.ranking.direction === 'low' && info.config.contest.kind === 'total'
   // Withdrawn last. Once results are final, an unfinished round can't beat a finished one on strokes.
-  const tier = (e: Entry) => (e.withdrawn ? 2 : e.thru === 0 && low ? 1 : opts.finalized && low && !e.complete ? 1 : 0)
+  // Someone who never putted finishes below everyone who did.
+  const tier = (e: Entry) => (e.withdrawn ? 2 : e.thru === 0 && low ? 1 : opts.finalized && ((low && !e.complete) || !hasPutted(e)) ? 1 : 0)
   const sorted = [...entries].sort((a, b) => tier(a) - tier(b) || (low ? a.score - b.score : b.score - a.score) || a.name.localeCompare(b.name))
   const reasons = new Map<string, string>()
   const out: Standing[] = []
@@ -136,7 +141,7 @@ export function rankEntries(entries: Entry[], info: RankInfo, opts: { finalized:
     for (const part of parts) {
       for (const e of part)
         out.push({
-          sideId: e.sideId, name: e.name, place, tied: part.length > 1, score: e.score, display: e.display, thru: e.thru, started: e.thru > 0 || e.cells.some((c) => c.thrown > 0), complete: e.complete, withdrawn: e.withdrawn,
+          sideId: e.sideId, name: e.name, place, tied: part.length > 1, score: e.score, display: e.display, thru: e.thru, started: hasPutted(e), complete: e.complete, withdrawn: e.withdrawn,
           ...(e.sub ? { sub: e.sub } : {}),
           ...(reasons.has(e.sideId) ? { decidedBy: reasons.get(e.sideId) as string } : {}),
         })

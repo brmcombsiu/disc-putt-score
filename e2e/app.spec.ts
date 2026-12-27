@@ -96,8 +96,10 @@ test('league night: season, cards, withdrawal, custom rules saved', async ({ pag
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('button', { name: /^Finish/ }).click()
   await page.getByRole('button', { name: 'Make results final' }).click()
+  await page.getByRole('button', { name: 'Make final anyway' }).click()
   await page.getByRole('button', { name: 'Season standings' }).click()
-  await expect(page.locator('.standings li')).toHaveCount(5)
+  // Only the one who putted earns points.
+  await expect(page.locator('.standings li')).toHaveCount(1)
   await page.goto('./#/')
   await expect(page.getByRole('button', { name: /Club ladder/ }).last()).toBeVisible()
 })

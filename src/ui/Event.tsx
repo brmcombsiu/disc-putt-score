@@ -6,6 +6,7 @@ import { getLibrary, useLibrary } from '../store/library'
 import { openEvent, useLive, type LiveEvent, type LiveSnapshot } from '../store/live'
 import { Header, say } from './components'
 import { Board } from './Board'
+import { CheckInPage, DealSheet, ScoreAsks } from './CheckIn'
 import { Finish } from './Finish'
 import { showDate } from './Home'
 import { Manage } from './Manage'
@@ -15,6 +16,7 @@ import { go, type Route } from './router'
 import { Score } from './Score'
 import { Share } from './Share'
 import { FormatEditor } from './FormatEditor'
+import { untouched } from './setup'
 import { randomId } from '../sync/codes'
 import { Follow } from './You'
 
@@ -76,6 +78,7 @@ function Loaded({ id, route }: { id: string; route: Route }) {
   if (page === 'rules' && snap.canScore)
     return <FormatEditor initial={p.config} title="Change rules" saveLabel="Apply to this event" onClose={`${base}/manage`} note="Every score so far is re-scored with the new rules. The change is kept in the history." onSave={(config) => { live.append([{ t: 'config', config: { ...config, id: `custom-${randomId(8)}` }, reason: config.name }]); go(`${base}/board`, true) }} />
 
+  const dealing = !p.cards.length && !p.bracket && !p.folded.finalized
   const tabs = [['', 'Cards'], ['board', 'Board'], ['share', 'Share'], ...(snap.canScore ? [['manage', 'Manage']] : [['review', 'History']])] as const
   const tab = page === 'finish' || (page === 'review' && snap.canScore) ? 'manage' : page
   return (
@@ -85,9 +88,10 @@ function Loaded({ id, route }: { id: string; route: Route }) {
       {p.folded.conflicts.length > 0 && page !== 'review' && (
         <button className="alert as-button" onClick={() => go(`${base}/review`)}>{p.folded.conflicts.length === 1 ? 'Two scorers disagree on a putt.' : `Scorers disagree on ${p.folded.conflicts.length} putts.`} <u>Review</u></button>
       )}
-      {canScore && asks.length > 0 && !p.folded.finalized && page !== 'manage' && <button className="alert as-button" onClick={() => go(`${base}/manage?add=1`)}>{wants(asks)}. <u>Add</u></button>}
+      {canScore && asks.length > 0 && !p.folded.finalized && page !== 'manage' && !(page === '' && dealing) && <button className="alert as-button" onClick={() => go(`${base}/manage?add=1`)}>{wants(asks)}. <u>Add</u></button>}
       {(page === '' || page === 'board') && <AskToPlay live={live} snap={snap} p={p} />}
-      {page === '' && <Cards {...props} />}
+      {page === '' && <ScoreAsks live={live} snap={snap} p={p} />}
+      {page === '' && (dealing ? <CheckInPage {...props} /> : <Cards {...props} />)}
       {page === 'board' && <Board {...props} />}
       {page === 'share' && <Share {...props} />}
       {page === 'manage' && snap.canScore && <Manage {...props} add={route.query.has('add')} />}
@@ -124,11 +128,11 @@ function Waiting({ live, snap }: { live: LiveEvent; snap: LiveSnapshot }) {
 
 export const cardName = (p: Projection, c: Card) => c.sideIds.map((s) => sideName(p.folded, p.sides.get(s))).join(p.results.get(c.id)?.lines.length === 2 && !isFieldContest(p.config.contest) ? ' vs ' : ', ')
 
-export function CardRow({ p, card, r, base }: { p: Projection; card: Card; r: CardResult; base: string }) {
+export function CardRow({ p, card, r, base, mine }: { p: Projection; card: Card; r: CardResult; base: string; mine?: boolean }) {
   const field = isFieldContest(p.config.contest)
   return (
     <button className="card-row" onClick={() => go(`${base}/score/${card.id}`)}>
-      <span className="card-row-top"><strong>{card.label}</strong><span>{r.done ? 'Done' : r.started ? (field ? `${Math.round(r.progress * 100)}%` : r.headline) : 'Not started'}</span></span>
+      <span className="card-row-top"><strong>{card.label}{mine && <span className="tag live">Yours to score</span>}</strong><span>{r.done ? 'Done' : r.started ? (field ? `${Math.round(r.progress * 100)}%` : r.headline) : 'Not started'}</span></span>
       <span className="card-row-names">{cardName(p, card) || 'Empty card'}</span>
       {r.done && !field && <span className="card-row-names">{r.headline}</span>}
       <span className="meter" aria-hidden="true"><span style={{ transform: `scaleX(${r.progress})` }} /></span>
@@ -136,9 +140,11 @@ export function CardRow({ p, card, r, base }: { p: Projection; card: Card; r: Ca
   )
 }
 
-function Cards({ snap, p, base }: EventProps) {
+function Cards({ live, snap, p, base }: EventProps) {
+  const [dealing, setDealing] = useState(false)
   const cards = p.cards.flatMap((c) => { const r = p.results.get(c.id); return r ? [{ c, r }] : [] })
-  const active = cards.filter((x) => !x.r.done)
+  // Your own card first, so it's one tap away.
+  const active = cards.filter((x) => !x.r.done).sort((a, b) => Number(!snap.canScore && snap.myCards.has(b.c.id)) - Number(!snap.canScore && snap.myCards.has(a.c.id)))
   const done = cards.filter((x) => x.r.done)
   const pools = [...new Set(active.map((x) => x.c.pool ?? ''))]
   return (
@@ -148,10 +154,12 @@ function Cards({ snap, p, base }: EventProps) {
       {pools.map((pool) => (
         <section key={pool} aria-label={pool || 'Cards in play'}>
           {pool && <h2>{pool}</h2>}
-          <div className="list">{active.filter((x) => (x.c.pool ?? '') === pool).map(({ c, r }) => <CardRow key={c.id} p={p} card={c} r={r} base={base} />)}</div>
+          <div className="list">{active.filter((x) => (x.c.pool ?? '') === pool).map(({ c, r }) => <CardRow key={c.id} p={p} card={c} r={r} base={base} mine={!snap.canScore && snap.myCards.has(c.id)} />)}</div>
         </section>
       ))}
       {snap.canScore && cards.length > 0 && !active.length && !p.folded.finalized && !(p.bracket && !p.bracket.champion) && <button className="btn primary big" onClick={() => go(`${base}/finish`)}>Every card is in. Finish up</button>}
+      {snap.canScore && untouched(p) && cards.length > 0 && <button className="btn quiet" onClick={() => setDealing(true)}>Deal again</button>}
+      {dealing && <DealSheet live={live} p={p} onClose={() => setDealing(false)} />}
       {CLOUD && snap.record.live && <Follow p={p} eventId={snap.record.id} />}
       {done.length > 0 && <section aria-labelledby="h-done"><h2 id="h-done">Done</h2><div className="list">{done.map(({ c, r }) => <CardRow key={c.id} p={p} card={c} r={r} base={base} />)}</div></section>}
     </>

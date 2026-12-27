@@ -26,6 +26,16 @@ const ladder: EventConfig = {
   },
 }
 
+/** Distances are left blank because the course is set each week. */
+const twoRounds: EventConfig = {
+  ...base,
+  id: 'tworounds',
+  name: '12-Station Short and Long',
+  summary: 'Two putts at every station from short, then again from long. Each make is a point.',
+  structure: { unitName: 'station', rounds: 2, roundNames: ['Short putts', 'Long putts'], turnOrder: 'player', leadOff: 'rotate', units: range(12, (i) => unit(`s${i + 1}`, `Station ${i + 1}`, { attempts: 2 })) },
+  ranking: { ...base.ranking, tiebreakers: [] },
+}
+
 const bowling: EventConfig = {
   ...base,
   id: 'bowling',
@@ -136,7 +146,7 @@ const sweep: EventConfig = {
 }
 
 export const FEATURED: readonly EventConfig[] = [ladder, bowling, race, skins, stroke]
-export const MORE: readonly EventConfig[] = [doubles, sweep, matchPlay, medal18]
+export const MORE: readonly EventConfig[] = [twoRounds, doubles, sweep, matchPlay, medal18]
 export const PARTY: readonly EventConfig[] = [putt, world, ring]
 export const PRESETS: readonly EventConfig[] = [...FEATURED, ...MORE, ...PARTY]
 
