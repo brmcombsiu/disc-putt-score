@@ -17,7 +17,6 @@ export const today = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
-const weekday = () => new Date().toLocaleDateString(undefined, { weekday: 'long' })
 export const newPlayer = (name: string): RosterPlayer => ({ id: `p${randomId(10)}`, name, handicap: 0 })
 export const toPlayer = (r: RosterPlayer): Player => ({ id: r.id, name: r.name, handicap: r.handicap, status: 'active', ...(r.division ? { division: r.division } : {}) })
 
@@ -109,7 +108,7 @@ function Form({ route, prior }: { route: Route; prior?: Prior }) {
   const kind: EventMeta['kind'] = as === 'casual' || as === 'tournament' ? as : 'league'
   const found = prior?.config ?? lib.formats.find((f) => f.id === id) ?? findPreset(id)
   const [config, setConfig] = useState<EventConfig | undefined>(found)
-  const [name, setName] = useState(() => prior?.name ?? (kind === 'league' ? `${weekday()} league` : kind === 'tournament' ? 'Putting tournament' : (found?.name ?? 'Game')))
+  const [name, setName] = useState(() => prior?.name ?? (kind === 'league' ? 'Monday League' : kind === 'tournament' ? 'Putting tournament' : (found?.name ?? 'Game')))
   const [date, setDate] = useState(today)
   const [extra] = useState(() => prior?.players ?? [])
   const [picked, setPicked] = useState<string[]>(() => extra.map((x) => x.id))
