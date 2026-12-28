@@ -2,18 +2,18 @@ import { Suspense, use, useEffect, useMemo, useState } from 'react'
 import { eraseSeason, fetchSeason, newSeasonKey, shareSeason } from '../cloud/season'
 import { APP_NAME, CLOUD } from '../config/site'
 import { DEFAULT_SEASON_POINTS, seasonDivisions, seasonStandings, type SeasonRow } from '../engine'
-import type { RosterPlayer, SavedSeason } from '../store/db'
-import { removePlayer, removeSeason, savePlayers, saveSeason, useLibrary } from '../store/library'
+import type { SavedSeason } from '../store/db'
+import { removeSeason, savePlayers, saveSeason, useLibrary } from '../store/library'
 import { loadSeason, type SeasonStandingsData } from '../store/season'
 import { parseCode, randomId } from '../sync/codes'
 import { attempt, Field, Header, NumberField, say, shareLink, Sheet, Stepper, Toggle } from './components'
 import { newPlayer } from './Create'
 import { EventRow, showDate } from './Home'
+import { EditablePlayers, findByName } from './Roster'
 import { go, type Route } from './router'
 
 export function Players() {
   const { roster } = useLibrary()
-  const [edit, setEdit] = useState<RosterPlayer | null>(null)
   const [text, setText] = useState('')
   const list = roster.filter((p) => !p.archived)
   return (
@@ -21,22 +21,16 @@ export function Players() {
       <Header title="Players" parent="/" />
       <form className="add-row" onSubmit={(e) => {
         e.preventDefault()
-        const fresh = text.split(',').map((n) => n.trim().slice(0, 40)).filter((n) => n && !roster.some((p) => !p.archived && p.name.toLowerCase() === n.toLowerCase())).map(newPlayer)
+        const names = text.split(',').map((n) => n.trim().slice(0, 40)).filter(Boolean)
+        const fresh = names.flatMap((n) => {
+          const known = findByName(roster, n)
+          return !known ? newPlayer(n) : known.archived ? { ...known, archived: false } : []
+        })
         attempt(savePlayers(fresh))
         setText('')
       }}><input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add names" aria-label="Add players" autoCapitalize="words" /><button className="btn" disabled={!text.trim()}>Add</button></form>
-      {list.length > 0 ? <p className="hint">Tap a name to set a handicap or division. Use commas to add several at once.</p> : null}
-      {!list.length && <p className="empty">Your regulars go here. They’ll be one tap away at check-in.</p>}
-      <div className="list group">{list.map((p) => <button key={p.id} className="format-row slim" onClick={() => setEdit(p)}><span className="grow"><strong>{p.name}</strong></span><span className="hint">{[p.division, p.handicap ? `hcp ${p.handicap}` : ''].filter(Boolean).join(', ')}</span></button>)}</div>
-      {edit && (
-        <Sheet title={edit.name} onClose={() => setEdit(null)}>
-          <Field label="Name"><input value={edit.name} maxLength={40} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
-          <div className="grid"><NumberField label="Handicap" value={edit.handicap} onChange={(handicap) => setEdit({ ...edit, handicap })} /><Field label="Division"><input value={edit.division ?? ''} maxLength={30} onChange={(e) => setEdit({ ...edit, division: e.target.value })} /></Field></div>
-          <p className="hint">Points added in point formats, or strokes taken off in stroke play.</p>
-          <button className="btn primary big" disabled={!edit.name.trim() || !Number.isFinite(edit.handicap)} onClick={() => { attempt(savePlayers([{ ...edit, name: edit.name.trim() }]), 'Saved'); setEdit(null) }}>Save</button>
-          <button className="btn quiet" onClick={() => { attempt(removePlayer(edit.id), 'Removed. Past events keep their scores.'); setEdit(null) }}>Remove from roster</button>
-        </Sheet>
-      )}
+      {list.length > 0 ? <p className="hint">Tap a name to change it or set a handicap or division. Use commas to add several at once.</p> : <p className="empty">Your regulars go here. They’ll be one tap away at check-in.</p>}
+      {list.length > 0 && <EditablePlayers players={list} />}
     </main>
   )
 }

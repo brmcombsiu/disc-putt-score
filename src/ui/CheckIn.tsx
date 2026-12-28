@@ -4,19 +4,20 @@ import { isBracketable, type EventBody, type Projection } from '../engine'
 import type { RosterPlayer } from '../store/db'
 import { getLibrary, savePlayers } from '../store/library'
 import type { LiveEvent, LiveSnapshot } from '../store/live'
-import { isSame, type Ask } from '../sync/ask'
+import type { Ask } from '../sync/ask'
 import { randomId } from '../sync/codes'
 import { appUrl } from '../sync/share'
 import { QR, say, Sheet, shareLink } from './components'
 import { newPlayer, SetupFields, toPlayer } from './Create'
 import type { EventProps } from './Event'
+import { findByName } from './Roster'
 import { go } from './router'
 import { admit, DEFAULT_SETUP, redeal, untouched, type SetupOptions, type Where } from './setup'
 
 /** Someone already on the roster keeps their entry, so their season carries on. */
 export function fromAsk(a: Ask): RosterPlayer {
   const { roster } = getLibrary()
-  return roster.find((r) => r.id === a.id) ?? roster.find((r) => isSame(a, r)) ?? { ...newPlayer(a.name), id: a.id }
+  return roster.find((r) => r.id === a.id) ?? findByName(roster, a.name) ?? { ...newPlayer(a.name), id: a.id }
 }
 
 /** Adds people to the event. Anyone who asked from their own phone may be let score their own card. */

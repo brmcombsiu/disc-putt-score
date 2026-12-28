@@ -40,6 +40,7 @@ export interface Claim { id: string; name: string }
 export interface AccountState extends Profile { rev: number; expired?: boolean }
 export interface Dirty { kind: ItemKind; id: string; at: number; deleted?: boolean }
 
+/** `archived` players were removed from the lists. */
 export interface RosterPlayer { id: string; name: string; handicap: number; division?: string; archived?: boolean }
 
 /** A season as its organizer keeps it. `secret` signs changes to the public page and must never go into an event. */

@@ -24,7 +24,8 @@ const ERRORS: Record<string, string> = {
 }
 
 export function You({ route }: { route: Route }) {
-  const { account, claims, settings, events, roster } = useLibrary()
+  const { account, claims, settings, events, roster: everyone } = useLibrary()
+  const roster = everyone.filter((r) => !r.archived)
   const [providers, setProviders] = useState<{ id: string; name: string }[] | null>(null)
   const [offline, setOffline] = useState('')
   const [busy, setBusy] = useState(route.query.has('ok'))
