@@ -10,6 +10,7 @@ import { formatLink } from '../sync/share'
 import { attempt, Choice, Field, Header, say, shareLink, Sheet, Stepper, Toggle } from './components'
 import { describeRules } from './describe'
 import { FormatEditor } from './FormatEditor'
+import { EditablePlayers, findByName, remove } from './Roster'
 import { back, go, type Route } from './router'
 import { buildSetup, canSpread, DEFAULT_SETUP, type Matchups, type SetupOptions } from './setup'
 
@@ -24,13 +25,14 @@ export const toPlayer = (r: RosterPlayer): Player => ({ id: r.id, name: r.name, 
 export function PlayerPicker({ picked, onChange, exclude = [], extra = [] }: { picked: string[]; onChange: (ids: string[]) => void; exclude?: string[]; extra?: readonly RosterPlayer[] }) {
   const { roster } = useLibrary()
   const [text, setText] = useState('')
+  const [editing, setEditing] = useState(false)
   const list = [...roster.filter((p) => !p.archived), ...extra.filter((x) => !roster.some((p) => p.id === x.id))].filter((p) => !exclude.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name))
   const add = () => {
     const names = text.split(/[,\n]/).map((n) => n.trim().slice(0, 40)).filter(Boolean)
     const fresh: RosterPlayer[] = []
     const ids: string[] = []
     for (const n of names) {
-      const known = [...roster, ...extra, ...fresh].find((p) => p.name.toLowerCase() === n.toLowerCase())
+      const known = findByName([...fresh, ...roster, ...extra], n)
       const p = known ?? newPlayer(n)
       if (!known) fresh.push(p)
       if (known?.archived) fresh.push({ ...known, archived: false })
@@ -46,14 +48,15 @@ export function PlayerPicker({ picked, onChange, exclude = [], extra = [] }: { p
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a name" aria-label="Add a player by name" autoCapitalize="words" autoComplete="off" enterKeyHint="done" />
         <button className="btn" disabled={!text.trim()}>Add</button>
       </form>
-      {list.length > 0 && (
+      {list.length > 0 && (editing ? <EditablePlayers players={list} onRemove={(p) => { remove(p); onChange(picked.filter((x) => x !== p.id)) }} /> : (
         <div className="chips" role="group" aria-label="Who’s here">
           {list.map((p) => {
             const on = picked.includes(p.id)
             return <button key={p.id} className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => onChange(on ? picked.filter((x) => x !== p.id) : [...picked, p.id])}>{p.name}</button>
           })}
         </div>
-      )}
+      ))}
+      {list.length > 0 && <div className="actions"><button className="btn small quiet" onClick={() => setEditing(!editing)}>{editing ? 'Done editing' : 'Edit or remove players'}</button></div>}
     </>
   )
 }
@@ -110,7 +113,8 @@ function Form({ route, prior }: { route: Route; prior?: Prior }) {
   const [config, setConfig] = useState<EventConfig | undefined>(found)
   const [name, setName] = useState(() => prior?.name ?? (kind === 'league' ? 'Monday League' : kind === 'tournament' ? 'Putting tournament' : (found?.name ?? 'Game')))
   const [date, setDate] = useState(today)
-  const [extra] = useState(() => prior?.players ?? [])
+  // Someone taken off the list since then isn't expected back.
+  const [extra] = useState(() => (prior?.players ?? []).filter((x) => !lib.roster.some((r) => r.id === x.id && r.archived)))
   const [picked, setPicked] = useState<string[]>(() => extra.map((x) => x.id))
   const [opts, setOpts] = useState<SetupOptions>(() => ({ ...DEFAULT_SETUP, order: kind === 'casual' ? 'listed' : 'random', matchups: kind === 'tournament' ? 'single' : 'pairs', perCard: found && !isFieldContest(found.contest) ? 6 : 4, ...prior?.setup }))
   const [seasonId, setSeasonId] = useState(() => (kind !== 'league' ? '' : prior?.seasonId && lib.seasons.some((s) => s.id === prior.seasonId) ? prior.seasonId : (currentSeason(lib)?.id ?? '')))

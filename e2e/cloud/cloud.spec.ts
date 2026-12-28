@@ -75,7 +75,7 @@ test('sign in on two phones and run the same league from both', async ({ page, c
   await expect(two.locator('.now-prompt')).toHaveText('Putt 3 of 5')
   await tap(two, 'Make', 3)
   await two.goto('./#/players')
-  await expect(two.getByRole('button', { name: 'Ana' })).toBeVisible()
+  await expect(two.getByRole('button', { name: 'Ana', exact: true })).toBeVisible()
   await two.getByLabel('Add players').fill('Cy')
   await two.getByRole('button', { name: 'Add', exact: true }).click()
   await two.goto('./#/account')
@@ -85,7 +85,7 @@ test('sign in on two phones and run the same league from both', async ({ page, c
   await page.goto('./#/account')
   await page.getByRole('button', { name: 'Sync now' }).click()
   await page.goto('./#/players')
-  await expect(page.getByRole('button', { name: 'Cy' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cy', exact: true })).toBeVisible()
 
   // Clearing a borrowed phone leaves the account alone.
   await two.getByRole('button', { name: 'Sign out', exact: true }).click()

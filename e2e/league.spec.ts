@@ -65,7 +65,13 @@ test('a league night the director’s way, then the same again next week', async
   // Dee is late and picks the card that hasn't started.
   await page.getByRole('button', { name: 'Manage' }).click()
   await page.getByRole('button', { name: 'Add players' }).click()
-  await addNames(page, 'Dee')
+  await addNames(page, 'Dea')
+  // Fixing the name here opens on top and comes back to the same sheet, with Dee still picked.
+  await page.getByRole('button', { name: 'Edit or remove players' }).click()
+  await page.getByRole('button', { name: 'Dea', exact: true }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Dee')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Done editing' }).click()
   await expect(page.getByLabel('Card', { exact: false }).last()).toContainText('Choose for me (Card 2)')
   await looksRight(page, 'late arrival')
   await page.getByLabel('Card', { exact: false }).last().selectOption('new')
@@ -106,10 +112,11 @@ test('divisions have their own purses and season tables', async ({ page }) => {
   await page.getByLabel('Add players').fill('Ana, Ben, Cal')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   for (const [name, division] of [['Ana', 'Pro'], ['Ben', 'Am'], ['Cal', 'Am']] as const) {
-    await page.getByRole('button', { name }).click()
+    const row = page.getByRole('button', { name: new RegExp(`^${name}`) })
+    await row.click()
     await page.getByLabel('Division').fill(division)
     await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.getByRole('button', { name })).toContainText(division)
+    await expect(row).toContainText(division)
   }
   await page.goto('./#/new/ladder?as=league')
   for (const name of ['Ana', 'Ben', 'Cal']) await page.getByRole('button', { name, exact: true }).click()
@@ -133,4 +140,61 @@ test('divisions have their own purses and season tables', async ({ page }) => {
   await page.getByRole('group', { name: 'Division' }).getByRole('button', { name: 'Pro' }).click()
   await expect(page.locator('.standings li')).toHaveCount(1)
   await looksRight(page, 'season by division')
+})
+
+test('fixes and clears out saved players without touching their scores', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.goto('./#/season')
+  await page.getByRole('button', { name: 'New season' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Season settings' })).toBeVisible()
+  const night = async (count: number) => {
+    await page.getByText('In order picked').click()
+    await page.getByRole('button', { name: `Start with ${count}` }).click()
+    await tap(page, 'Sweep', 5 * count)
+    await expect(page.locator('.finished')).toBeVisible()
+    await page.goto(page.url().replace(/\/score.*/, '/finish'))
+    await page.getByRole('button', { name: 'Make results final' }).click()
+    await expect(page.getByRole('heading', { name: 'Final results' })).toBeVisible()
+  }
+  const here = page.getByRole('group', { name: 'Who’s here' })
+  await page.goto('./#/new/ladder?as=league')
+  await addNames(page, 'Ana, Bne, Cal')
+  await night(3)
+
+  await page.goto('./#/new/ladder?as=league')
+  for (const name of ['Ana', 'Cal']) await here.getByRole('button', { name }).click()
+  await page.getByRole('button', { name: 'Edit or remove players' }).click()
+  await looksRight(page, 'editing saved players')
+  await page.getByRole('button', { name: 'Bne', exact: true }).click()
+  await page.getByLabel('Name', { exact: true }).fill('cal')
+  await expect(page.getByText('cal is already on your list.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await looksRight(page, 'editing one player')
+  await page.getByLabel('Name', { exact: true }).fill('Ben')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Ben', exact: true })).toBeVisible()
+  // Removing someone who was picked for tonight unpicks them too.
+  await page.getByRole('button', { name: 'Remove Cal' }).click()
+  await expect(page.getByRole('button', { name: 'Start with 1' })).toBeVisible()
+  await page.getByRole('button', { name: 'Done editing' }).click()
+  await expect(here.getByRole('button')).toHaveText(['Ana', 'Ben'])
+
+  // The season still has everyone, with the fixed name.
+  await page.goto('./#/')
+  await page.getByRole('button', { name: /season/ }).click()
+  // All tied, so in no set order.
+  await expect(page.locator('.standings li')).toHaveCount(3)
+  for (const name of ['Ana', 'Ben', 'Cal']) await expect(page.locator('.standings li', { hasText: name })).toBeVisible()
+  // Repeating that night doesn't bring back someone who was removed.
+  await page.goto('./#/')
+  await page.getByRole('button', { name: /^Repeat / }).click()
+  await expect(here.getByRole('button')).toHaveText(['Ana', 'Ben'])
+  await expect(page.getByRole('button', { name: 'Start with 2' })).toBeVisible()
+  // Cal shows up after all, and carries on where they left off.
+  await addNames(page, 'cal')
+  await night(3)
+  await page.getByRole('button', { name: 'Season standings' }).click()
+  await expect(page.locator('.standings li')).toHaveCount(3)
+  await expect(page.locator('.standings li', { hasText: 'Cal' })).toContainText('2 nights')
 })

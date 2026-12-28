@@ -93,6 +93,11 @@ h3 { font-size: 1.2rem; margin: 1rem 0 0.5rem; }
 .list.group { gap: 0; border-radius: var(--r); background: var(--surface); overflow: hidden; }
 .list.group .format-row { border-radius: 0; background: none; }
 .list.group .format-row + .format-row { box-shadow: inset 0 1px 0 var(--line); }
+/* A name to open, with its own remove button beside it. */
+.player-row { display: flex; align-items: center; }
+.player-row + .player-row { box-shadow: inset 0 1px 0 var(--line); }
+.player-row .format-row { flex: 1; min-width: 0; width: auto; }
+.player-row .icon-btn { margin-right: 0.25rem; color: var(--muted); }
 .list.group .format-row:focus-visible { outline-offset: -3px; }
 /* The one thing to do next on a page. */
 .format-row.hero, .feature.hero { background: var(--accent); color: var(--on-accent); }
@@ -182,7 +187,7 @@ body:has(.score) .toaster { inset: calc(3.75rem + env(safe-area-inset-top)) 0 au
 .sheet-body > form { display: grid; gap: 1rem; }
 .sheet-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; background: var(--surface); }
 .sheet-head h2 { margin: 0; }
-.sheet .icon-btn { margin-right: -0.75rem; }
+.sheet-head .icon-btn { margin-right: -0.75rem; }
 .sheet .format-row, .sheet .list.group { background: var(--raised); }
 .sheet .list.group .format-row { background: none; }
 @media (prefers-reduced-motion: no-preference) {

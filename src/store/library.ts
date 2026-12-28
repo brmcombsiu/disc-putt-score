@@ -76,12 +76,8 @@ export async function savePlayers(players: RosterPlayer[]): Promise<void> {
   set({ roster: players.reduce(upsert, state.roster).sort((a, b) => a.name.localeCompare(b.name)) })
   announce()
 }
-export async function removePlayer(id: string): Promise<void> {
-  await (await db()).delete('roster', id)
-  onChange('player', id, true)
-  set({ roster: state.roster.filter((p) => p.id !== id) })
-  announce()
-}
+/** Off every list, but the ID is kept: if they come back, their season carries on instead of starting over. */
+export const removePlayer = (p: RosterPlayer): Promise<void> => savePlayers([{ ...p, archived: true }])
 export async function saveFormat(c: EventConfig): Promise<void> {
   await (await db()).put('formats', c)
   onChange('format', c.id, false)
