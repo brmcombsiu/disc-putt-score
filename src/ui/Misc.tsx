@@ -58,36 +58,6 @@ export function Live({ route }: { route: Route }) {
   return <main className="page"><Header title="Live scores" parent="/" />{!code || error ? <p>{error || 'This link is incomplete. Ask for it again.'}</p> : <p className="loading">Opening…</p>}</main>
 }
 
-const saveBackup = () => attempt(backupFile().then((f) => shareFile(`disc-putt-score-backup-${today()}.json`, JSON.stringify(f), 'application/json')))
-
-/** This version has no accounts, so signing in means moving to the one that does. */
-export function SignInElsewhere({ site }: { site: string }) {
-  const { events, roster, seasons, formats } = useLibrary()
-  const open = <a className="btn primary big" href={site} target="_blank" rel="noopener">Open the main app<Icon name="out" size={20} /></a>
-  return (
-    <main className="page">
-      <Header title="Sign in" parent="/" />
-      <p>Google sign-in, backup and player stats are in the main app. It looks the same, but it’s at its own address.</p>
-      {events.length + roster.length + seasons.length + formats.length === 0 ? open : (
-        <>
-          <section aria-labelledby="m-save">
-            <h2 id="m-save">1. Save what’s on this phone</h2>
-            <p>Your events, players and seasons don’t move by themselves. Save them as a file first.</p>
-            <button className="btn big" onClick={saveBackup}>Save my file</button>
-            <p className="hint">The file includes scorer codes. Keep it private.</p>
-          </section>
-          <section aria-labelledby="m-open">
-            <h2 id="m-open">2. Open it in the main app</h2>
-            <p>There, go to Settings, tap Open a file and pick the one you saved. Then go back and tap Sign in.</p>
-            {open}
-          </section>
-        </>
-      )}
-      <p className="hint">Add the main app to your home screen, and use that one from now on.</p>
-    </main>
-  )
-}
-
 export function Settings() {
   const { settings, events } = useLibrary()
   const offline = useOfflineState()
@@ -123,7 +93,7 @@ export function Settings() {
         <p>{CLOUD ? 'Events shared live are saved online. Sign in to get them back on a new phone, or keep your own copy as a file.' : 'Scores live on this phone. Browsers can clear them if you don’t visit for a while, so keep a backup of anything that matters.'}</p>
         <div className="actions">
           <label className={`btn ${busy ? 'off' : ''}`}>{busy ? 'Opening…' : 'Open a file'}<input type="file" accept=".json,application/json" className="sr" disabled={busy} onChange={(e) => { void open(e.target.files?.[0]); e.target.value = '' }} /></label>
-          <button className="btn" onClick={saveBackup}>Back up {events.length || ''} {events.length === 1 ? 'event' : 'events'}</button>
+          <button className="btn" onClick={() => attempt(backupFile().then((f) => shareFile(`disc-putt-score-backup-${today()}.json`, JSON.stringify(f), 'application/json')))}>Back up {events.length || ''} {events.length === 1 ? 'event' : 'events'}</button>
         </div>
         <p className="hint">Backups include scorer codes. Keep them private.</p>
       </section>

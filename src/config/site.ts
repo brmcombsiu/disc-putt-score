@@ -6,8 +6,6 @@ export const VERSION = String(import.meta.env.VITE_VERSION)
 export const NS = 'disc-putt-score'
 /** Built for Cloudflare (`npm run build:cloud`): scores sync through the server, with sign-in and notifications. */
 export const CLOUD = import.meta.env.VITE_CLOUD === '1'
-/** Where the Cloudflare version lives. The GitHub Pages version sends people there to sign in. Set to null to hide the button. */
-export const MAIN_SITE: string | null = 'https://disc-putt-score.brmcombsiu.workers.dev/'
 /** Practice app linked from Home and Settings. Set to null to hide the link. */
 export const PRACTICE_APP: { name: string; blurb: string; url: string } | null = {
   name: 'Putter Test',

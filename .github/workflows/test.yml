@@ -1,4 +1,5 @@
-name: Test and deploy
+# Cloudflare publishes the app itself, on every push to main.
+name: Test
 
 on:
   push:
@@ -10,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages-${{ github.ref }}
+  group: test-${{ github.ref }}
   # A newer push to a pull request replaces the older run. Runs on main always finish.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -27,10 +28,6 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build # typechecks first
-      - uses: actions/upload-pages-artifact@v5
-        if: github.ref == 'refs/heads/main'
-        with:
-          path: dist
 
   # Browser tests, one job per version so they run side by side.
   e2e:
@@ -41,7 +38,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { version: GitHub Pages, build: build, test: e2e }
+          - { version: No server, build: build, test: e2e }
           - { version: Cloudflare, build: 'build:cloud', test: 'e2e:cloud' }
     steps:
       - uses: actions/checkout@v7
@@ -53,17 +50,3 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run ${{ matrix.build }}
       - run: npm run ${{ matrix.test }}
-
-  deploy:
-    needs: [build, e2e]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v5

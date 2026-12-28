@@ -1,4 +1,4 @@
-import { APP_NAME, CLOUD, MAIN_SITE, PRACTICE_APP, VERSION } from '../config/site'
+import { APP_NAME, CLOUD, PRACTICE_APP, VERSION } from '../config/site'
 import type { EventConfig } from '../engine'
 import { FEATURED, MORE, PARTY } from '../presets'
 import type { EventRecord } from '../store/db'
@@ -70,7 +70,7 @@ export function Home() {
       <header className="masthead">
         <h1 tabIndex={-1}>{APP_NAME}</h1>
         <div className="actions">
-          {(CLOUD ? !account : MAIN_SITE) && <button className="btn small quiet" onClick={() => go('/account')}>Sign in</button>}
+          {CLOUD && !account && <button className="btn small quiet" onClick={() => go('/account')}>Sign in</button>}
           <button className="btn small" onClick={() => go('/join')}>Join</button>
         </div>
       </header>
