@@ -10,6 +10,8 @@ One codebase, two versions:
 | Watch link | Works when every scorer's phone is off | Needs a scorer's phone open |
 | Backup, sign-in, player stats, notifications | Yes | No |
 
+On GitHub Pages, **Sign in** explains how to move to the Cloudflare version. Its address is `MAIN_SITE` in `src/config/site.ts`: change it to yours, or set it to `null` to hide the button.
+
 ## Put it on Cloudflare
 
 Fits the free plan. Nothing to create by hand: the first deploy makes the storage.

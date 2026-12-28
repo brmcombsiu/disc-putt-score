@@ -8,6 +8,7 @@ test.beforeEach(async ({ page }) => {
   // Never bother the real public relays from a test run.
   await page.routeWebSocket((u) => u.hostname !== 'localhost', (ws) => ws.close())
 })
+const MAIN_SITE = 'https://disc-putt-score.brmcombsiu.workers.dev/'
 const lead = (page: Page) => page.locator('.standings li').first()
 
 test('ladder: score, undo, correct, reload, finish', async ({ page }) => {
@@ -220,7 +221,7 @@ for (const mode of ['sizes 320 and 375', 'sizes 430 and sideways', 'dark colours
     await tap(page, 'Make', 2)
     const score = page.url().split('#')[1] ?? ''
     const e = score.split('/score')[0]
-    const screens = ['/', '/new/ladder?as=league', '/new/ladder?as=league&edit=1', '/new/race?as=tournament', e, `${e}/board`, `${e}/share`, `${e}/manage`, `${e}/review`, `${e}/finish`, `${e}/board?tv=1`, '/players', '/season', '/settings', '/join', '/events', score]
+    const screens = ['/', '/new/ladder?as=league', '/new/ladder?as=league&edit=1', '/new/race?as=tournament', e, `${e}/board`, `${e}/share`, `${e}/manage`, `${e}/review`, `${e}/finish`, `${e}/board?tv=1`, '/players', '/season', '/settings', '/join', '/events', '/account', score]
     const problems: string[] = []
     for (const s of screens) {
       await page.goto(`./#${s}`)
@@ -251,4 +252,21 @@ test('newcomers see what the app is and how to start', async ({ page }) => {
   await expect(page.getByText('Pick a game below.')).toBeHidden()
   await page.goto('./#/settings')
   await expect(page.getByText(`version ${pkg.version}`)).toBeVisible()
+})
+
+test('sign in leads to the main app, with a way to bring your scores', async ({ page }) => {
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  const main = page.getByRole('link', { name: 'Open the main app' })
+  await expect(main).toHaveAttribute('href', MAIN_SITE)
+  await expect(page.getByRole('button', { name: 'Save my file' })).toHaveCount(0)
+
+  await start(page, 'ladder', ['Ana', 'Ben'])
+  await tap(page, 'Make')
+  await page.goto('./#/account')
+  await expect(main).toBeVisible()
+  await page.evaluate(() => { Object.defineProperty(navigator, 'canShare', { value: undefined }); Object.defineProperty(navigator, 'share', { value: undefined }) })
+  const file = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save my file' }).click()
+  expect((await file).suggestedFilename()).toMatch(/^disc-putt-score-backup-.*\.json$/)
 })
